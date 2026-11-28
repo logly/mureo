@@ -368,6 +368,9 @@ mureo/
 │                            #   analytics.registry re-exports (#879).
 │                            #   tool_failure.py is the MCP failure-envelope reader (failure_of)
 │                            #   and builds the refused / error envelope dict (failure_payload);
+│                            #   it owns POLICY_REFUSAL_PREFIX and EXCLUSION_REFUSAL_PREFIX, the
+│                            #   first lines of the policy-gate and exclusion-guardrail refusal
+│                            #   texts, which failure_of reads as refused (#1066);
 │                            #   mcp/_helpers.py wraps it in TextContent and re-exports both (#863).
 │                            #   tool_failure.exception_text is the one exception-to-text formatter,
 │                            #   used by mcp and the platform packages alike (#603, #865).

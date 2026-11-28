@@ -2,8 +2,9 @@
 
 ``_failure_result`` writes ``{"status": "refused" | "error", "error": <code>,
 "detail": <text>, ...}``; ``failure_of`` reads it back, together with the
-``API error:`` text and the ``auth_error`` JSON, and ``is_error_result`` is
-nothing but ``failure_of(...) is not None``.
+``API error:`` text, the policy-gate and exclusion-guardrail refusal texts
+and the ``auth_error`` JSON, and ``is_error_result`` is nothing but
+``failure_of(...) is not None``.
 """
 
 from __future__ import annotations
@@ -18,7 +19,11 @@ from mureo.core.tool_failure import failure_payload
 from mureo.mcp import _helpers
 from mureo.mcp._helpers import (
     API_ERROR_PREFIX,
+    EXCLUSION_REFUSAL_CODE,
+    EXCLUSION_REFUSAL_PREFIX,
     FAILURE_STATUSES,
+    POLICY_REFUSAL_CODE,
+    POLICY_REFUSAL_PREFIX,
     Failure,
     _auth_error_result,
     _failure_result,
@@ -155,6 +160,32 @@ class TestFailureOf:
         text = f"{API_ERROR_PREFIX} PERMISSION_DENIED"
         assert failure_of(_text(text)) == Failure("error", "api_error", text)
 
+    def test_policy_refusal_text_keeps_its_full_text(self) -> None:
+        text = f"{POLICY_REFUSAL_PREFIX}\n  Tool: t\n  Reason: r\n"
+        assert failure_of(_text(text)) == Failure("refused", POLICY_REFUSAL_CODE, text)
+        assert POLICY_REFUSAL_CODE == "policy_refused"
+
+    def test_the_policy_refusal_phrase_later_in_the_text_is_not_a_failure(
+        self,
+    ) -> None:
+        text = f"Campaign paused. Note: {POLICY_REFUSAL_PREFIX} was not involved."
+        assert failure_of(_text(text)) is None
+        assert failure_of(_text(f" {POLICY_REFUSAL_PREFIX}")) is None
+
+    def test_exclusion_refusal_text_keeps_its_full_text(self) -> None:
+        text = f"{EXCLUSION_REFUSAL_PREFIX}\n  Tool: t\n  Reason: r\n"
+        assert failure_of(_text(text)) == Failure(
+            "refused", EXCLUSION_REFUSAL_CODE, text
+        )
+        assert EXCLUSION_REFUSAL_CODE == "exclusion_impact_refused"
+
+    def test_the_exclusion_refusal_phrase_later_in_the_text_is_not_a_failure(
+        self,
+    ) -> None:
+        text = f"Excluded 3 sites. Note: {EXCLUSION_REFUSAL_PREFIX} was not hit."
+        assert failure_of(_text(text)) is None
+        assert failure_of(_text(f" {EXCLUSION_REFUSAL_PREFIX}")) is None
+
     def test_auth_envelope(self) -> None:
         result = _auth_error_result("token_invalid", "expired")
         assert failure_of(result) == Failure("auth_error", "token_invalid", "expired")
@@ -249,6 +280,8 @@ class TestIsErrorResultParity:
             None,
             [],
             _text("API error: x"),
+            _text("Tool call refused by policy gate.\n  Tool: t\n"),
+            _text("Tool call refused by the exclusion delivery-impact guardrail.\n"),
             _text("ok"),
             _text("{not json"),
             _no_creds_result("nope"),

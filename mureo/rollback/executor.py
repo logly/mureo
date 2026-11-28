@@ -19,7 +19,8 @@ Safety contract:
   the source as already reversed; a second call is refused.
 - Dispatch failures never write to ``action_log``. A raised exception
   propagates to the caller; an ``api_error_handler`` "API error: ..."
-  envelope is detected via ``is_error_result`` and returned with
+  envelope, or a policy-gate or exclusion-guardrail refusal of the
+  reversal, is detected via ``is_error_result`` and returned with
   ``status="error"``. Either way STATE.json stays consistent.
 - The appended rollback entry carries ``reversible_params=None`` so
   rollbacks of rollbacks do not chain by default.
@@ -171,8 +172,9 @@ async def execute_rollback(
         _rollback_dispatch_active.reset(token)
 
     # ``api_error_handler`` turns an API-level failure into an "API error: ..."
-    # envelope instead of raising, so a dispatch that did *not* change platform
-    # state can still return here without an exception. Detect that envelope and
+    # envelope instead of raising, and a policy-gate or exclusion-guardrail
+    # refusal is returned as text, so a dispatch that did *not* change platform
+    # state can still return here without an exception. Detect those results and
     # refuse to record the rollback — otherwise STATE.json would gain a
     # ``rollback_of`` marker (blocking any retry via the already-rolled-back
     # guard above) while the campaign keeps running at the un-reverted value.

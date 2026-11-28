@@ -42,6 +42,7 @@ from mureo.core.strategy_reminder import (
     maybe_build_reminder,
     maybe_build_reminder_for_plugin,
 )
+from mureo.core.tool_failure import POLICY_REFUSAL_PREFIX
 from mureo.mcp._handlers_batch import maybe_build_batch_reminder
 from mureo.mcp.tool_provider import MCPReversibleToolProvider
 from mureo.policy.learning_reset import load_preflight, preflight_notice
@@ -56,14 +57,13 @@ logger = logging.getLogger(__name__)
 def _refuse_text_content(name: str, decision: PolicyDecision) -> list[Any]:
     """Build the TextContent payload returned to the agent when a
     policy gate refuses a tool call. Kept here so the message format
-    has one source of truth.
+    has one source of truth; its first line is
+    :data:`~mureo.core.tool_failure.POLICY_REFUSAL_PREFIX`, which
+    :func:`~mureo.core.tool_failure.failure_of` reads as a ``refused``
+    failure (#1066).
     """
     reason = decision.reason.strip() or "(no reason provided by the policy gate)"
-    body = (
-        f"Tool call refused by policy gate.\n"
-        f"  Tool: {name}\n"
-        f"  Reason: {reason}\n"
-    )
+    body = f"{POLICY_REFUSAL_PREFIX}\n  Tool: {name}\n  Reason: {reason}\n"
     return [TextContent(type="text", text=body)]
 
 

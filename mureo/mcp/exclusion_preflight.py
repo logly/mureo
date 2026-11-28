@@ -78,6 +78,7 @@ from mureo.analysis.exclusion_impact import (
     unevaluated_rules,
 )
 from mureo.core.control_flow import STOP_EXCEPTIONS
+from mureo.core.tool_failure import EXCLUSION_REFUSAL_PREFIX
 
 # Importing the sources module registers the built-in surfaces.
 from mureo.mcp import exclusion_sources as _sources  # noqa: F401
@@ -202,10 +203,15 @@ async def exclusion_impact_preflight(
 
 
 def refusal_content(preflight: ExclusionPreflight) -> list[Any]:
-    """The TextContent payload returned in place of a refused exclusion."""
+    """The TextContent payload returned in place of a refused exclusion.
+
+    Its first line is :data:`~mureo.core.tool_failure.EXCLUSION_REFUSAL_PREFIX`,
+    which :func:`~mureo.core.tool_failure.failure_of` reads as a ``refused``
+    failure (#1066).
+    """
     reason = preflight.refusal_reason or ""
     impact = preflight.impact
-    body = "Tool call refused by the exclusion delivery-impact guardrail.\n"
+    body = f"{EXCLUSION_REFUSAL_PREFIX}\n"
     body += f"  Tool: {preflight.tool}\n  Reason: {reason}\n"
     if impact is not None:
         body += f"  Coverage: {impact.coverage} (basis: {impact.basis})\n"
