@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **Object ids named by Meta Ads calls are bound to the run's ad-account allow-list** (#1068). Under a multi-account backend the `account_id` a Meta tool names is bound to the active client's ad accounts; the object ids a call names (`campaign_id`, `catalog_id`, `form_id`, …) are now bound the same way. In a run with an allow-list, each listed id must be numeric and is read once before the tool's own request: it must be of the kind its argument names and belong to an allowed ad account or to the business of one (pixels and Instagram accounts: listed under an allowed account; lead forms: kind only, since a form belongs to a page). Otherwise the call is refused with `IdBindingRefused`, a `ValueError` like the `account_id` refusal, and nothing is sent. A confirmed argument takes a single id; `creative_id` is confirmed by owner only, and business-owned objects are shared by every ad account of that business. `page_id`, `video_id`, `cover_video_id`, `media_id`, `post_id`, `product_ids` and `excluded_publisher_list_ids` are not confirmed by a read but must be numeric ids, so their value cannot alter a request path. A read that fails for any other reason, transient ones included, is also a refusal and the call can be retried. When a read fails with the platform's authentication error the credential is checked once: an expired or revoked credential surfaces as `PlatformAuthError`, as it does on the tool's own request, and a working one means the object was refused. Confirmed ids are kept in a bounded in-process cache; refused ones are asked again. The rules are in `mureo/meta_ads/id_binding.py` (`ID_ARGUMENTS`, `UNCHECKED_ID_ARGUMENTS` with the reason each remaining id-like argument is not checked, and `FORMAT_CHECKED_ID_ARGUMENTS`). Standalone use, with no allow-list, and the CSV-backed BYOD client make no extra request. See "Meta Ads" in `docs/mcp-server.md`.
+
 ## [0.48.0] - 2026-11-29
 
 ### Added
