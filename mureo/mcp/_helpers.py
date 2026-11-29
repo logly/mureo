@@ -42,7 +42,13 @@ from mureo.core.auth_failure import (
 # here, the same objects, next to the ``TextContent`` writer below.
 from mureo.core.tool_failure import API_ERROR_CODE as API_ERROR_CODE
 from mureo.core.tool_failure import API_ERROR_PREFIX as API_ERROR_PREFIX
+from mureo.core.tool_failure import EXCLUSION_REFUSAL_CODE as EXCLUSION_REFUSAL_CODE
+from mureo.core.tool_failure import (
+    EXCLUSION_REFUSAL_PREFIX as EXCLUSION_REFUSAL_PREFIX,
+)
 from mureo.core.tool_failure import FAILURE_STATUSES as FAILURE_STATUSES
+from mureo.core.tool_failure import POLICY_REFUSAL_CODE as POLICY_REFUSAL_CODE
+from mureo.core.tool_failure import POLICY_REFUSAL_PREFIX as POLICY_REFUSAL_PREFIX
 from mureo.core.tool_failure import Failure as Failure
 from mureo.core.tool_failure import exception_text as exception_text
 from mureo.core.tool_failure import failure_of as failure_of

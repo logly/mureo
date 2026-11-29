@@ -1,15 +1,21 @@
 """The failure-envelope reader for MCP tool results (#862, #863).
 
-A tool call that fails without raising leaves mureo in one of three shapes:
+A tool call that fails without raising leaves mureo in one of five shapes:
 
 - the ``API error: <detail>`` text that ``api_error_handler`` stamps on a
   caught exception (:data:`API_ERROR_PREFIX`);
+- the ``Tool call refused by policy gate.`` text ``handle_call_tool``
+  returns instead of the tool's output when a policy gate denies the call
+  (:data:`POLICY_REFUSAL_PREFIX`);
+- the ``Tool call refused by the exclusion delivery-impact guardrail.`` text
+  it returns instead when the exclusion guardrail refuses an exclusion batch
+  (:data:`EXCLUSION_REFUSAL_PREFIX`);
 - the :data:`~mureo.core.auth_failure.AUTH_ERROR_STATUS` JSON payload of a
   missing or rejected credential (:mod:`mureo.core.auth_failure`);
 - the ``{"status": "refused" | "error", "error": <code>, "detail": <text>}``
   JSON envelope (:data:`FAILURE_STATUSES`).
 
-:func:`failure_of` is the single reader of all three; :func:`is_error_result`
+:func:`failure_of` is the single reader of all five; :func:`is_error_result`
 and :func:`is_auth_error_result` are its yes/no forms. They only read
 ``.text`` off the result items, so nothing here needs the MCP SDK and the
 layers below :mod:`mureo.mcp` (rollback, the Amazon bridge) can ask "did this
@@ -52,6 +58,38 @@ API_ERROR_PREFIX = "API error:"
 #: text envelope, which carries no code of its own.
 API_ERROR_CODE = "api_error"
 
+# The first line of the text ``handle_call_tool`` returns instead of the
+# tool's output when a policy gate denies the call
+# (:func:`mureo.mcp._result_decorations._refuse_text_content` builds it from
+# this). Kept with the reader, as the one source of truth, so the writer and
+# :func:`failure_of` cannot drift apart (#1066).
+POLICY_REFUSAL_PREFIX = "Tool call refused by policy gate."
+
+#: The :class:`Failure` ``code`` :func:`failure_of` gives the policy-gate
+#: refusal text, which carries no code of its own.
+POLICY_REFUSAL_CODE = "policy_refused"
+
+# The first line of the text ``handle_call_tool`` returns instead of the
+# tool's output when the exclusion delivery-impact guardrail refuses an
+# exclusion batch (:func:`mureo.mcp.exclusion_preflight.refusal_content`
+# builds it from this). Kept with the reader for the same reason as
+# :data:`POLICY_REFUSAL_PREFIX` (#1066).
+EXCLUSION_REFUSAL_PREFIX = (
+    "Tool call refused by the exclusion delivery-impact guardrail."
+)
+
+#: The :class:`Failure` ``code`` :func:`failure_of` gives the exclusion
+#: guardrail's refusal text, which carries no code of its own.
+EXCLUSION_REFUSAL_CODE = "exclusion_impact_refused"
+
+# The refusals written as text rather than as the JSON envelope, each with
+# the code :func:`failure_of` reads it as. All are ``refused``: the call was
+# stopped before any handler ran.
+_TEXT_REFUSALS: tuple[tuple[str, str], ...] = (
+    (POLICY_REFUSAL_PREFIX, POLICY_REFUSAL_CODE),
+    (EXCLUSION_REFUSAL_PREFIX, EXCLUSION_REFUSAL_CODE),
+)
+
 
 def is_auth_error_result(result: list[Any] | None) -> bool:
     """True if ``result`` is the :data:`AUTH_ERROR_STATUS` envelope (#580)."""
@@ -72,22 +110,26 @@ class Failure(NamedTuple):
     #: ``"error"`` | ``"refused"`` | ``"auth_error"``.
     status: str
     #: The envelope's ``error``; the ``auth_cause`` for an auth failure;
-    #: :data:`API_ERROR_CODE` for the ``API error:`` text envelope.
+    #: :data:`API_ERROR_CODE` for the ``API error:`` text envelope;
+    #: :data:`POLICY_REFUSAL_CODE` / :data:`EXCLUSION_REFUSAL_CODE` for the
+    #: policy-gate / exclusion-guardrail refusal text.
     code: str
-    #: The envelope's ``detail``; the full text for the text envelope.
+    #: The envelope's ``detail``; the full text for a text envelope.
     detail: str
 
 
 def failure_of(result: list[Any] | None) -> Failure | None:
     """Read the failure envelope out of ``result``, or ``None`` for a success.
 
-    The one spelling of "this result is a failure" (#862). Three envelopes
-    count, all written by :mod:`mureo.mcp._helpers`: the ``API error:`` text of
-    :func:`api_error_handler`, the :data:`AUTH_ERROR_STATUS` JSON of
-    :func:`_auth_error_result`, and the ``refused`` / ``error`` JSON of
-    :func:`_failure_result`. Anything else — plain text, a list, a success
-    payload whose ``status`` is a state word (``"ok"``, ``"open"``,
-    ``"capability_not_available"``) — is not a failure. Never raises.
+    The one spelling of "this result is a failure" (#862). Five envelopes
+    count: the ``API error:`` text of :func:`api_error_handler`, the two
+    refusal texts of :data:`_TEXT_REFUSALS` (the policy gate's and the
+    exclusion guardrail's, read as ``refused`` with their code, #1066), the
+    :data:`AUTH_ERROR_STATUS` JSON of :func:`_auth_error_result`, and the
+    ``refused`` / ``error`` JSON of :func:`_failure_result`. A text counts
+    only as the start of the first item's text. Anything else — plain text,
+    a list, a success payload whose ``status`` is a state word (``"ok"``,
+    ``"open"``, ``"capability_not_available"``) — is not a failure. Never raises.
     """
     if not result:
         return None
@@ -96,6 +138,9 @@ def failure_of(result: list[Any] | None) -> Failure | None:
         return None
     if text.startswith(API_ERROR_PREFIX):
         return Failure("error", API_ERROR_CODE, text)
+    for prefix, refusal_code in _TEXT_REFUSALS:
+        if text.startswith(prefix):
+            return Failure("refused", refusal_code, text)
     # Cheap pre-check: every JSON failure envelope is an object that carries
     # an ``error`` key or is the auth envelope, so a success body without
     # either is never parsed.
@@ -160,7 +205,9 @@ def is_error_result(result: list[Any] | None) -> bool:
 
     So does the ``refused`` / ``error`` JSON envelope of
     :func:`_failure_result`: a handler that returns it changed nothing
-    either (#862). :func:`failure_of` is the one reader of all three.
+    either (#862), and neither did a call a policy gate or the exclusion
+    guardrail refused, which never reached a handler (#1066).
+    :func:`failure_of` is the one reader of all five.
     """
     return failure_of(result) is not None
 
