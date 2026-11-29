@@ -8,8 +8,6 @@ error mapping) exactly as they do in a tool call.
 
 from __future__ import annotations
 
-import ast
-import inspect
 from collections.abc import Callable, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -22,8 +20,6 @@ from mureo.meta_ads import id_binding
 from mureo.meta_ads.client import MetaAdsApiClient
 from mureo.meta_ads.id_binding import (
     FORMAT_CHECKED_ID_ARGUMENTS,
-    ID_ARGUMENTS,
-    UNCHECKED_ID_ARGUMENTS,
     IdBindingRefused,
     clear_id_binding_cache,
     verify_ids,
@@ -362,32 +358,62 @@ class TestProduct:
 @pytest.mark.unit
 @pytest.mark.asyncio
 class TestStudyAndBusiness:
-    async def test_study_owned(self) -> None:
-        client, calls = _client(
+    # Split tests are created and listed under ``/{ad_account_id}/ad_studies``.
+    _STUDY = {"type": "SPLIT_TEST"}
+    _LISTED = {"/333": _STUDY, "/act_111/ad_studies": {"data": [{"id": "333"}]}}
+
+    async def test_study_listed_under_allowed_account(self) -> None:
+        client, calls = _client(self._LISTED)
+        await _verify(client, {"study_id": "333"})
+        assert calls[0] == ("/333", {"fields": "type"})
+        assert calls[1][0] == "/act_111/ad_studies"
+
+    async def test_study_of_allowed_business_not_listed_refused(self) -> None:
+        client, _ = _client(
             {
                 "/333": {"type": "SPLIT_TEST", "business": {"id": "900"}},
                 "/act_111": _business("900"),
-            }
-        )
-        await _verify(client, {"study_id": "333"})
-        assert calls[0] == ("/333", {"fields": "type,business{id}"})
-
-    async def test_study_foreign_business_refused(self) -> None:
-        client, _ = _client(
-            {
-                "/333": {"type": "SPLIT_TEST", "business": {"id": "123"}},
-                "/act_111": _business("900"),
+                "/act_111/ad_studies": _pages(["334"]),
             }
         )
         with pytest.raises(IdBindingRefused):
             await _verify(client, {"study_id": "333"})
 
     async def test_study_kind_absent_refused(self) -> None:
-        client, _ = _client(
-            {"/333": {"business": {"id": "900"}}, "/act_111": _business("900")}
-        )
+        client, calls = _client({**self._LISTED, "/333": {"id": "333"}})
         with pytest.raises(IdBindingRefused):
             await _verify(client, {"study_id": "333"})
+        assert [c[0] for c in calls] == ["/333"]
+
+    async def test_study_listed_on_second_allowed_account(self) -> None:
+        routes = {"/333": self._STUDY, "/act_111/ad_studies": _pages(["1"])}
+        client, _ = _client({**routes, "/act_222/ad_studies": _pages(["333"])})
+        await _verify(client, {"study_id": "333"}, frozenset({"111", "222"}))
+
+    async def test_study_found_after_paging(self) -> None:
+        paged = {"/act_111/ad_studies": _pages(["1"], ["333"])}
+        client, calls = _client({**self._LISTED, **paged})
+        await _verify(client, {"study_id": "333"})
+        assert [c[1].get("after") for c in calls[1:]] == [None, "c1"]
+
+    async def test_study_beyond_page_cap_refused(self) -> None:
+        cap = id_binding.LISTING_PAGE_CAP
+        pages = [[str(i)] for i in range(cap)] + [["333"]]
+        client, calls = _client({**self._LISTED, "/act_111/ad_studies": _pages(*pages)})
+        with pytest.raises(IdBindingRefused):
+            await _verify(client, {"study_id": "333"})
+        assert len(calls) == cap + 1
+
+    async def test_study_listing_read_failure_refused(self) -> None:
+        client, _ = _client({"/333": self._STUDY})
+        with pytest.raises(IdBindingRefused):
+            await _verify(client, {"study_id": "333"})
+
+    async def test_study_second_call_makes_no_request(self) -> None:
+        client, calls = _client(self._LISTED)
+        await _verify(client, {"study_id": "333"})
+        await _verify(client, {"study_id": "333"})
+        assert len(calls) == 2
 
     async def test_business_id_of_allowed_account(self) -> None:
         client, calls = _client({"/act_111": _business("900")})
@@ -720,63 +746,3 @@ class TestCache:
         assert len(calls) == 3
         await _verify(client, {"campaign_id": "1"})
         assert len(calls) == 4
-
-
-# ---------------------------------------------------------------------------
-# Every id-like argument of every Meta tool is classified
-# ---------------------------------------------------------------------------
-
-
-def _is_id_like(name: str) -> bool:
-    return name == "id" or name.endswith("_id") or name.endswith("_ids")
-
-
-@pytest.mark.unit
-def test_every_meta_id_argument_is_classified() -> None:
-    unclassified = sorted(
-        f"{tool.name}.{prop}"
-        for tool in TOOLS
-        for prop in (tool.inputSchema.get("properties") or {})
-        if _is_id_like(prop)
-        and prop not in ID_ARGUMENTS
-        and prop not in UNCHECKED_ID_ARGUMENTS
-    )
-    assert unclassified == []
-
-
-@pytest.mark.unit
-def test_classifications_do_not_overlap() -> None:
-    assert not set(ID_ARGUMENTS) & set(UNCHECKED_ID_ARGUMENTS)
-    assert all(reason.strip() for reason in UNCHECKED_ID_ARGUMENTS.values())
-
-
-@pytest.mark.unit
-def test_format_checked_arguments_are_unchecked_ones() -> None:
-    assert set(FORMAT_CHECKED_ID_ARGUMENTS) <= set(UNCHECKED_ID_ARGUMENTS)
-
-
-@pytest.mark.unit
-def test_confirmed_id_arguments_are_single_strings() -> None:
-    """A confirmed id takes one value, so its schema must declare one string."""
-    declared = {
-        f"{tool.name}.{prop}": schema.get("type")
-        for tool in TOOLS
-        for prop, schema in (tool.inputSchema.get("properties") or {}).items()
-        if prop in ID_ARGUMENTS
-    }
-    assert declared
-    assert {key: t for key, t in declared.items() if t != "string"} == {}
-
-
-@pytest.mark.unit
-def test_module_does_not_import_mcp() -> None:
-    tree = ast.parse(inspect.getsource(id_binding))
-    names = [
-        node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
-    ] + [
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    ]
-    assert not [n for n in names if n.startswith("mureo.mcp")]

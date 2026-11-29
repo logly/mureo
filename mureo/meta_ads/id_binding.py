@@ -8,7 +8,10 @@ allow-list, :func:`verify_ids` reads each id named by a top-level argument
 in :data:`ID_ARGUMENTS` once, through the client's own request method, and
 refuses the call unless the read shows an object of the expected kind (a
 field only that kind has) owned by an allowed ad account or by the business
-of one.
+of one. Catalogs, products and ``business_id`` are bound to the business; a
+pixel, an Instagram account or a split test names no owning ad account
+itself and must be listed under an allowed one (``adspixels``, the Instagram
+edges, ``ad_studies``).
 
 The platform answers both a dead token and a token that may not read one
 object with the error type the client raises as ``PlatformAuthError``. On
@@ -102,7 +105,7 @@ ID_ARGUMENTS: Mapping[str, _Rule] = {
     "product_id": _Rule(
         "retailer_id,product_catalog{id,business{id}}", "retailer_id", "product"
     ),
-    "study_id": _Rule("type,business{id}", "type", "study"),
+    "study_id": _Rule("type", "type", "study"),
     "business_id": _Rule(None, None, "business"),
     "pixel_id": _Rule(None, None, "pixel"),
     "ig_user_id": _Rule(None, None, "instagram"),
@@ -325,6 +328,21 @@ async def _listed(
     return True
 
 
+async def _listed_under_allowed(
+    client: MetaAdsApiClient,
+    edges: tuple[str, ...],
+    obj_id: str,
+    allowed: frozenset[str],
+) -> bool:
+    """True when an allowed ad account lists ``obj_id`` under one of ``edges``."""
+    for account in sorted(allowed):
+        path = canonical_meta_account_id(account)
+        for edge in edges:
+            if await _listed(client, path, edge, obj_id):
+                return True
+    return False
+
+
 async def _catalog_owned(
     client: MetaAdsApiClient, catalog: str, business_ref: Any, allowed: frozenset[str]
 ) -> bool:
@@ -377,7 +395,13 @@ async def _owner_study(
     body: Mapping[str, Any],
     allowed: frozenset[str],
 ) -> bool:
-    return await _is_allowed_business(client, _ref_id(body.get("business")), allowed)
+    """Listed under an allowed account's ``ad_studies``.
+
+    A split test's read carries no ad-account or business field; the
+    split-test client creates and lists split tests under the ad account
+    (``/{ad_account_id}/ad_studies``), so that listing ties one to an account.
+    """
+    return await _listed_under_allowed(client, ("ad_studies",), obj_id, allowed)
 
 
 async def _owner_business(
@@ -395,11 +419,7 @@ async def _owner_pixel(
     body: Mapping[str, Any],
     allowed: frozenset[str],
 ) -> bool:
-    for account in sorted(allowed):
-        path = canonical_meta_account_id(account)
-        if await _listed(client, path, "adspixels", obj_id):
-            return True
-    return False
+    return await _listed_under_allowed(client, ("adspixels",), obj_id, allowed)
 
 
 async def _owner_instagram(
@@ -408,12 +428,7 @@ async def _owner_instagram(
     body: Mapping[str, Any],
     allowed: frozenset[str],
 ) -> bool:
-    for account in sorted(allowed):
-        path = canonical_meta_account_id(account)
-        for edge in _INSTAGRAM_EDGES:
-            if await _listed(client, path, edge, obj_id):
-                return True
-    return False
+    return await _listed_under_allowed(client, _INSTAGRAM_EDGES, obj_id, allowed)
 
 
 async def _owner_none(
