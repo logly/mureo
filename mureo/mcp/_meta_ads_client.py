@@ -3,7 +3,9 @@
 Every Meta Ads tool funnels through :func:`_get_client`, which runs the
 shared opener :func:`mureo.client_factory.open_meta_ads_client` (an active
 credential source, BYOD mode, or the credentials file; workspace scoping;
-a file-sourced token refresh; the shared rate limiter) (#875).
+a file-sourced token refresh; the shared rate limiter) (#875), then, in a
+run with a Meta ad-account allow-list, binds the object ids the call names
+to it (:func:`mureo.meta_ads.id_binding.verify_ids`, #1068).
 :func:`_entity_result` marks entity reads served from a BYOD import. Split
 out of :mod:`mureo.mcp._handlers_meta_ads`, which re-exports these names so
 the sibling handler modules and existing callers keep importing them from
@@ -17,9 +19,11 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from mcp.types import TextContent
 
+from mureo.byod.clients import ByodMetaAdsClient
 from mureo.byod.runtime import byod_freshness, byod_has
 from mureo.client_factory import NoCredentialsError, open_meta_ads_client
 from mureo.core.credential_source import current_meta_source
+from mureo.core.runtime_context import runtime_meta_account_ids
 from mureo.mcp._helpers import (
     _json_result,
     _no_creds_result,
@@ -27,6 +31,7 @@ from mureo.mcp._helpers import (
     register_client_for_cleanup,
 )
 from mureo.mcp.serving_providers import served_pointer, with_pointer
+from mureo.meta_ads.id_binding import verify_ids
 
 _NO_CREDS_MSG = (
     "Credentials not found. Set environment variable "
@@ -46,7 +51,9 @@ async def _get_client(arguments: dict[str, Any]) -> Any:
     its token is used as-is, without a refresh (#821).
 
     Returns None when no credentials are configured; a workspace-scope
-    refusal raises ``AccountIdRefused`` (a ``ValueError``).
+    refusal raises ``AccountIdRefused`` (a ``ValueError``), and an object id
+    the allow-list does not confirm raises ``IdBindingRefused`` (also a
+    ``ValueError``), both before the handler sends its own request.
     """
     try:
         client, _ = await open_meta_ads_client(_opt(arguments, "account_id"))
@@ -56,7 +63,21 @@ async def _get_client(arguments: dict[str, Any]) -> Any:
     # (see register_client_for_cleanup) so the native server does not leak
     # keep-alive sockets across tool calls.
     register_client_for_cleanup(client)
+    await _bind_object_ids(client, arguments)
     return client
+
+
+async def _bind_object_ids(client: Any, arguments: dict[str, Any]) -> None:
+    """Check the call's object ids against the run's ad-account allow-list.
+
+    Without an allow-list nothing is read, so an unscoped run sends exactly
+    the requests it did before. A CSV-backed client reads local files only,
+    so there is no platform object to confirm.
+    """
+    allowed = runtime_meta_account_ids()
+    if allowed is None or isinstance(client, ByodMetaAdsClient):
+        return
+    await verify_ids(client, arguments, allowed_account_ids=allowed)
 
 
 def _no_meta_creds() -> list[TextContent]:

@@ -79,6 +79,7 @@ mureo/
 │   ├── _ad_rules.py     # AdRulesMixin (automated rules)
 │   ├── _conversion_count.py  # Conversion-count parsing helper
 │   ├── _graph_error.py  # Graph error detail formatter (never the raw body)
+│   ├── id_binding.py    # verify_ids: object ids bound to the run's ad-account allow-list (#1068)
 │   ├── _period.py       # Date-period resolution helper
 │   └── accounts.py      # Ad-account listing
 ├── search_console/      # Google Search Console API client (reuses Google OAuth2 credentials)
