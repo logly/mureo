@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **A call a policy gate or the exclusion delivery-impact guardrail refused now reads as a failure** (#1066). `handle_call_tool` answers such a call with one text item that starts with `Tool call refused by policy gate.` or `Tool call refused by the exclusion delivery-impact guardrail.`, and `failure_of` / `is_error_result` did not recognise either text, so code that dispatches a call and then asks whether it failed was told it succeeded. `rollback_apply` was affected: a reversal a gate denied, or a Meta exclusion reversal the guardrail refused, still appended its `rollback_of` entry, so the platform kept the un-reverted value and the already-rolled-back check then refused every retry. `failure_of` now reads the two refusals as `Failure("refused", "policy_refused", <the refusal text>)` and `Failure("refused", "exclusion_impact_refused", <the refusal text>)`, and `rollback_apply` answers such a reversal with `rollback_dispatch_failed` (the refusal text as `detail`) and appends nothing, so the apply can be repeated once the call is allowed. The prefixes and codes are `mureo.core.tool_failure.POLICY_REFUSAL_PREFIX` / `POLICY_REFUSAL_CODE` and `EXCLUSION_REFUSAL_PREFIX` / `EXCLUSION_REFUSAL_CODE`, and each refusal text is built from its prefix. What is unchanged: the text the agent sees, the journal records of the refused calls themselves (`denied` for a policy gate, `refused` for the guardrail), and how the `API error:` text, the `auth_error` envelope and the `refused` / `error` envelope are read. See "Checking a stored call before dispatch" in `docs/mcp-server.md`.
+
 ## [0.48.0] - 2026-11-29
 
 ### Added
