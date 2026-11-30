@@ -1,0 +1,48 @@
+name: tmp windows non-admin service check
+
+on:
+  push:
+    branches: [fix/windows-service-user-logon-task]
+
+permissions:
+  contents: read
+
+jobs:
+  nonadmin:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install mureo (non-editable, readable by other users)
+        run: python -m pip install .
+      - name: Run install/uninstall as a standard user
+        shell: pwsh
+        run: |
+          $name = "mureotest"
+          $plain = "Mt-" + [guid]::NewGuid().ToString("N").Substring(0, 16) + "!a1"
+          $sec = ConvertTo-SecureString $plain -AsPlainText -Force
+          New-LocalUser -Name $name -Password $sec -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group "Users" -Member $name
+          $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$name", $sec)
+          $work = "C:\nonadmin"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          icacls $work /grant "${name}:(OI)(CI)F" | Out-Null
+          Copy-Item .github/tmp/nonadmin_check.py $work
+          $py = (Get-Command python).Source
+          $out = "$work\result.json"
+          $p = Start-Process -FilePath $py -ArgumentList "$work\nonadmin_check.py", $out `
+            -Credential $cred -LoadUserProfile -WorkingDirectory $work -Wait -PassThru `
+            -RedirectStandardError "$work\stderr.txt" -RedirectStandardOutput "$work\stdout.txt"
+          Write-Host "exit code: $($p.ExitCode)"
+          Get-Content "$work\stdout.txt", "$work\stderr.txt" -ErrorAction SilentlyContinue
+          Get-Content $out
+          $r = Get-Content $out | ConvertFrom-Json
+          if ($r.in_administrators) { throw "test user is an administrator" }
+          if (-not $r.install.ok) { throw "install failed as standard user" }
+          if ($r.query.rc -ne 0) { throw "task not found after install" }
+          if (-not $r.uninstall.ok) { throw "uninstall failed as standard user" }
+          if ($r.query_after.rc -eq 0) { throw "task still present after uninstall" }
+          Write-Host "PASS: standard user can install and uninstall"
