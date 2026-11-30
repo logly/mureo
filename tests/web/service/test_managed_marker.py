@@ -37,8 +37,9 @@ class TestIsManagedService:
 
 @pytest.mark.unit
 class TestWindowsHasNoMarker:
-    def test_task_command_omits_managed_marker(self) -> None:
+    def test_task_definition_omits_managed_marker(self) -> None:
         """Task Scheduler does not relaunch a clean exit, so the marker must
         NOT reach Windows — auto-restart would otherwise leave the server dead.
         """
-        assert MANAGED_SERVICE_ENV not in windows.task_run_command(port=7613)
+        doc = windows.task_definition_xml(user_id="DOMAIN\\alice", port=7613)
+        assert MANAGED_SERVICE_ENV not in doc
