@@ -36,17 +36,18 @@ the guidance in :data:`ELEVATED_TASK_HINT` is appended to any failure on
 a task that exists rather than matched on the message text.
 
 All ``subprocess`` calls use a fixed argv with ``shell=False``. The task
-definition interpolates only the user's ``%USERDOMAIN%\\%USERNAME%``, the
-user's own ``sys.executable`` and an int port, each XML-escaped. Every
+definition interpolates only the ``DOMAIN\\user`` name of the account the
+process runs as, that user's own ``sys.executable`` and an int port, each XML-escaped. Every
 failure path (missing ``schtasks``, nonzero exit) returns a structured
 result rather than raising.
 """
 
 from __future__ import annotations
 
+import ctypes
 import logging
-import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -65,6 +66,10 @@ logger = logging.getLogger(__name__)
 
 #: Scheduled Task name registered with the per-user Task Scheduler.
 TASK_NAME = "MureoConfigure"
+
+#: ``EXTENDED_NAME_FORMAT`` value that makes ``GetUserNameExW`` return
+#: ``DOMAIN\\user``, the account form Task Scheduler accepts as a ``UserId``.
+_NAME_SAM_COMPATIBLE = 2
 
 #: Appended to a failure on an existing task: a task registered from an
 #: elevated shell can only be removed from an elevated one.
@@ -141,12 +146,30 @@ def task_definition_xml(*, user_id: str, port: int = SERVICE_PORT) -> str:
 
 
 def current_user_id() -> str | None:
-    """Return ``DOMAIN\\user`` for the current user, or ``None`` if unknown."""
-    domain = os.environ.get("USERDOMAIN", "")
-    user = os.environ.get("USERNAME", "")
-    if not domain or not user:
+    """Return ``DOMAIN\\user`` of the account this process runs as.
+
+    Read from the process token (``GetUserNameExW`` with
+    ``NameSamCompatible``) rather than ``%USERDOMAIN%`` / ``%USERNAME%``:
+    those are inherited from the parent process, so a process started as
+    another account (``runas``, ``Start-Process -Credential``) still
+    carries the parent's names, and Task Scheduler refuses a logon trigger
+    whose ``UserId`` is not the caller. ``None`` off Windows or when the
+    name cannot be read.
+    """
+    if sys.platform != "win32":
         return None
-    return f"{domain}\\{user}"
+    try:
+        secur32 = ctypes.WinDLL("secur32")
+    except OSError:
+        return None
+    size = ctypes.c_ulong(0)
+    secur32.GetUserNameExW(_NAME_SAM_COMPATIBLE, None, ctypes.byref(size))
+    if size.value == 0:
+        return None
+    buffer = ctypes.create_unicode_buffer(size.value)
+    if not secur32.GetUserNameExW(_NAME_SAM_COMPATIBLE, buffer, ctypes.byref(size)):
+        return None
+    return buffer.value or None
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -197,8 +220,7 @@ def install(*, home: Path | None = None, port: int = SERVICE_PORT) -> OpResult:
     if user_id is None:
         return OpResult(
             ok=False,
-            message="cannot determine the current Windows user "
-            "(USERDOMAIN / USERNAME not set)",
+            message="cannot determine the current Windows user",
         )
     try:
         proc = _register_task(

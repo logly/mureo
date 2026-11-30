@@ -63,8 +63,7 @@ def home(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def user_env(monkeypatch: pytest.MonkeyPatch) -> str:
-    monkeypatch.setenv("USERDOMAIN", "DOMAIN")
-    monkeypatch.setenv("USERNAME", "alice")
+    monkeypatch.setattr(windows, "current_user_id", lambda: "DOMAIN\\alice")
     return "DOMAIN\\alice"
 
 
@@ -139,21 +138,20 @@ class TestTaskDefinitionXml:
 
 @pytest.mark.unit
 class TestCurrentUserId:
-    def test_domain_and_user(self, user_env: str) -> None:
-        assert windows.current_user_id() == user_env
-
-    @pytest.mark.parametrize(
-        ("domain", "user"), [("", "alice"), ("DOMAIN", ""), (None, "alice")]
-    )
-    def test_none_when_either_missing(
-        self, monkeypatch: pytest.MonkeyPatch, domain: str | None, user: str
-    ) -> None:
-        if domain is None:
-            monkeypatch.delenv("USERDOMAIN", raising=False)
-        else:
-            monkeypatch.setenv("USERDOMAIN", domain)
-        monkeypatch.setenv("USERNAME", user)
+    @pytest.mark.skipif(sys.platform == "win32", reason="non-Windows behavior")
+    def test_none_off_windows(self) -> None:
         assert windows.current_user_id() is None
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="reads the Windows token")
+    def test_token_name_on_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The environment is not the source: a wrong USERNAME must not leak in.
+        monkeypatch.setenv("USERNAME", "not-the-token-user")
+        user_id = windows.current_user_id()
+        assert user_id is not None
+        domain, _, user = user_id.partition("\\")
+        assert domain
+        assert user
+        assert user != "not-the-token-user"
 
 
 @pytest.mark.unit
@@ -225,12 +223,11 @@ class TestInstall:
     def test_install_without_user_identity_never_calls_schtasks(
         self, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("USERDOMAIN", raising=False)
-        monkeypatch.setenv("USERNAME", "alice")
+        monkeypatch.setattr(windows, "current_user_id", lambda: None)
         with patch.object(windows.subprocess, "run") as mock_run:
             result = windows.install(home=home, port=7613)
         assert result.ok is False
-        assert "USERDOMAIN" in result.message
+        assert "cannot determine the current Windows user" in result.message
         mock_run.assert_not_called()
 
     def test_create_failure_on_existing_task_appends_hint(

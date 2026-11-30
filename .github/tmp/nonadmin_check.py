@@ -17,8 +17,19 @@ def main(out_path):
     r["user_id"] = windows.current_user_id()
     groups = run(["whoami", "/groups"])["out"]
     r["in_administrators"] = "S-1-5-32-544" in groups
-    old = run(["schtasks", "/Create", "/TN", "MureoOldStyle", "/TR",
-               "cmd /c exit", "/SC", "ONLOGON", "/F"])
+    old = run(
+        [
+            "schtasks",
+            "/Create",
+            "/TN",
+            "MureoOldStyle",
+            "/TR",
+            "cmd /c exit",
+            "/SC",
+            "ONLOGON",
+            "/F",
+        ]
+    )
     r["old_style_create"] = old
     if old["rc"] == 0:
         run(["schtasks", "/Delete", "/TN", "MureoOldStyle", "/F"])
