@@ -2,8 +2,8 @@
 
 ``service_argv`` is consumed as a real list (launchd ``ProgramArguments``,
 ``subprocess``); ``service_command`` is the single-string form re-parsed by
-systemd ``ExecStart`` / ``schtasks /TR``, where the executable MUST stay
-quoted so a spaced install path (the Windows default) is not split.
+systemd ``ExecStart``, where the executable MUST stay quoted so a spaced
+install path is not split.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ class TestServiceArgv:
 class TestServiceCommand:
     def test_executable_is_quoted(self) -> None:
         """A spaced executable (Windows ``C:\\Program Files\\...``) must be
-        double-quoted so systemd/schtasks do not split the path."""
+        double-quoted so systemd does not split the path."""
         spaced = r"C:\Program Files\Python310\python.exe"
         with patch("mureo.web.service._common.sys.executable", spaced):
             cmd = service_command(port=7613)

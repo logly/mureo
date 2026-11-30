@@ -8,8 +8,9 @@ keeps the launch path independent of where ``pip`` placed the shim and of
 
 Only ``sys.executable`` and an integer port feed the argv, so there is no
 interpolation of untrusted data; the list is consumed by ``subprocess``
-with ``shell=False`` (POSIX) or rendered into a single-line command string
-(launchd plist, systemd ``ExecStart``, ``schtasks /TR``).
+with ``shell=False`` (POSIX), split into the Task Scheduler ``<Command>``
+and ``<Arguments>`` elements (Windows), or rendered into a single-line
+command string (launchd plist, systemd ``ExecStart``).
 """
 
 from __future__ import annotations
@@ -42,11 +43,10 @@ def service_command(*, port: int) -> str:
     """Render :func:`service_argv` as a single-line command string.
 
     Used where a manager re-parses one command string rather than taking
-    an argv list — systemd ``ExecStart`` and the Windows ``schtasks /TR``
-    value. The executable is double-quoted because the default install
-    path contains a space on Windows (``C:\\Program Files\\Python...``) and
-    can on macOS/Linux too; without quoting the manager would split the
-    path and the daemon would silently fail to launch at login. The
+    an argv list — systemd ``ExecStart``. The executable is double-quoted
+    because an install path can contain a space; without quoting the
+    manager would split the path and the daemon would silently fail to
+    launch at login. The
     remaining tokens are fixed literals + an int port, so they need no
     quoting, and nothing here is attacker-influenced.
     """
