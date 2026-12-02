@@ -217,6 +217,118 @@ class TestQueryAnalytics:
         assert "dimensionFilterGroups" in body
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "kwarg,value,api_key",
+        [
+            ("search_type", "discover", "type"),
+            ("data_state", "hourly_all", "dataState"),
+            ("aggregation_type", "byPage", "aggregationType"),
+            ("start_row", 25000, "startRow"),
+        ],
+    )
+    async def test_query_analytics_optional_request_field(
+        self, kwarg: str, value: Any, api_key: str
+    ) -> None:
+        client = _make_client()
+        mock_resp = _mock_response(200, {"rows": []})
+        client._http = MagicMock()
+        client._http.post = AsyncMock(return_value=mock_resp)
+
+        await client.query_analytics(
+            site_url="https://example.com/",
+            start_date="2026-01-01",
+            end_date="2026-01-31",
+            **{kwarg: value},
+        )
+        call_args = client._http.post.call_args
+        body = call_args[1].get("json", {}) if call_args[1] else {}
+        assert body[api_key] == value
+
+    @pytest.mark.asyncio
+    async def test_query_analytics_start_row_zero_is_sent(self) -> None:
+        client = _make_client()
+        mock_resp = _mock_response(200, {"rows": []})
+        client._http = MagicMock()
+        client._http.post = AsyncMock(return_value=mock_resp)
+
+        await client.query_analytics(
+            site_url="https://example.com/",
+            start_date="2026-01-01",
+            end_date="2026-01-31",
+            start_row=0,
+        )
+        call_args = client._http.post.call_args
+        body = call_args[1].get("json", {}) if call_args[1] else {}
+        assert body["startRow"] == 0
+
+    @pytest.mark.asyncio
+    async def test_query_analytics_omitted_options_leave_body_unchanged(
+        self,
+    ) -> None:
+        client = _make_client()
+        mock_resp = _mock_response(200, {"rows": []})
+        client._http = MagicMock()
+        client._http.post = AsyncMock(return_value=mock_resp)
+
+        filters = [{"filters": [{"dimension": "query", "expression": "test"}]}]
+        await client.query_analytics(
+            site_url="https://example.com/",
+            start_date="2026-01-01",
+            end_date="2026-01-31",
+            dimensions=["query"],
+            row_limit=10,
+            dimension_filter_groups=filters,
+        )
+        call_args = client._http.post.call_args
+        body = call_args[1].get("json", {}) if call_args[1] else {}
+        assert body == {
+            "startDate": "2026-01-01",
+            "endDate": "2026-01-31",
+            "rowLimit": 10,
+            "dimensions": ["query"],
+            "dimensionFilterGroups": filters,
+        }
+        assert list(body) == [
+            "startDate",
+            "endDate",
+            "rowLimit",
+            "dimensions",
+            "dimensionFilterGroups",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_query_analytics_filter_lists_passed_verbatim(self) -> None:
+        client = _make_client()
+        mock_resp = _mock_response(200, {"rows": []})
+        client._http = MagicMock()
+        client._http.post = AsyncMock(return_value=mock_resp)
+
+        groups = [
+            {
+                "groupType": "and",
+                "filters": [
+                    {
+                        "dimension": "brandedClassification",
+                        "operator": "equals",
+                        "expression": "NON_BRANDED",
+                    }
+                ],
+                "filterLists": [
+                    {"dimension": "country", "expressions": ["usa", "jpn"]}
+                ],
+            }
+        ]
+        await client.query_analytics(
+            site_url="https://example.com/",
+            start_date="2026-01-01",
+            end_date="2026-01-31",
+            dimension_filter_groups=groups,
+        )
+        call_args = client._http.post.call_args
+        body = call_args[1].get("json", {}) if call_args[1] else {}
+        assert body["dimensionFilterGroups"] == groups
+
+    @pytest.mark.asyncio
     async def test_query_analytics_empty_rows(self) -> None:
         client = _make_client()
         mock_resp = _mock_response(200, {})

@@ -46,7 +46,42 @@ _ROW_LIMIT_PARAM = {
     "description": (
         "Maximum rows to return. Default 100. Search Console API "
         "caps at 25000 per request; agents that need more should "
-        "split the call by date range."
+        "split the call by date range, or on "
+        "search_console_analytics_query page through the rest with "
+        "start_row."
+    ),
+}
+
+_GROUP_DIMENSIONS = [
+    "query",
+    "page",
+    "country",
+    "device",
+    "date",
+    "searchAppearance",
+    "brandedClassification",
+]
+
+_SEARCH_TYPES = [
+    "web",
+    "image",
+    "video",
+    "news",
+    "discover",
+    "googleNews",
+    "webMultimodal",
+]
+
+_SEARCH_TYPE_PARAM = {
+    "type": "string",
+    "enum": _SEARCH_TYPES,
+    "description": (
+        "Which Google surface to report on. Default 'web' (the Search "
+        "results 'All' tab). 'image' / 'video' / 'news' are the "
+        "matching Search tabs; 'discover' is Google Discover; "
+        "'googleNews' is news.google.com and the Google News app "
+        "(not the Search 'News' tab); 'webMultimodal' is results "
+        "from Google Lens, Circle to Search and image uploads."
     ),
 }
 
@@ -99,15 +134,21 @@ TOOLS: list[Tool] = [
     Tool(
         name="search_console_analytics_query",
         description=(
-            "Query the Search Console Search Analytics API for organic "
-            "Google Search performance data. Returns the raw 'rows' "
-            "array from the searchAnalytics.query response: [{keys: "
-            "[<one value per requested dimension>], clicks (int), "
-            "impressions (int), ctr (float 0.0-1.0), position (float, "
-            "1-indexed average ranking)}]. Empty array when no data. "
-            "Read-only. Use dimensions=['query'] for keywords, ['page'] "
-            "for URLs, ['device'] for device split, ['date'] for a "
-            "daily trend. For convenience shortcuts use "
+            "Query the Search Console Search Analytics API for unpaid "
+            "Google performance data: Search results by default, or "
+            "image / video / news Search, Discover, Google News or "
+            "Lens-style multimodal results via search_type. Returns "
+            "only the raw 'rows' array from the searchAnalytics.query "
+            "response (the response 'metadata' object is not "
+            "returned): [{keys: [<one value per requested dimension>], "
+            "clicks (int), impressions (int), ctr (float 0.0-1.0), "
+            "position (float, 1-indexed average ranking)}]. Empty "
+            "array when no data. With data_state 'all' or 'hourly_all' "
+            "the latest rows may be partial, and nothing in the result "
+            "marks which. Read-only. Use dimensions=['query'] for "
+            "keywords, ['page'] for URLs, ['device'] for device split, "
+            "['date'] for a daily trend. Rows are capped at row_limit; "
+            "use start_row to page past it. For convenience shortcuts use "
             "search_console_analytics_top_queries / top_pages / "
             "device_breakdown; for before/after comparisons use "
             "search_console_analytics_compare_periods."
@@ -122,27 +163,68 @@ TOOLS: list[Tool] = [
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "enum": [
-                            "query",
-                            "page",
-                            "country",
-                            "device",
-                            "date",
-                            "searchAppearance",
-                        ],
+                        "enum": [*_GROUP_DIMENSIONS, "hour"],
                     },
                     "minItems": 1,
                     "maxItems": 4,
                     "description": (
                         "Dimensions to group rows by. Allowed: query, "
-                        "page, country, device, date, searchAppearance. "
-                        "Omit for an ungrouped total (clicks/"
-                        "impressions/ctr/position across the window). "
-                        "Each additional dimension multiplies row "
-                        "cardinality — agents should usually pick 1-2."
+                        "page, country, device, date, searchAppearance, "
+                        "brandedClassification, hour. 'hour' needs "
+                        "data_state='hourly_all' and covers up to the "
+                        "last 10 days. 'brandedClassification' returns "
+                        "'BRANDED' / 'NON_BRANDED' keys, and returns no "
+                        "rows for properties without that data. Omit "
+                        "for an ungrouped total (clicks/impressions/ctr/"
+                        "position across the window). Each additional "
+                        "dimension multiplies row cardinality — agents "
+                        "should usually pick 1-2."
                     ),
                 },
                 "row_limit": _ROW_LIMIT_PARAM,
+                "start_row": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": (
+                        "Zero-based index of the first row to return. "
+                        "Default 0. Use with row_limit to page through "
+                        "large results (e.g. start_row=25000 for the "
+                        "second page of 25000). A value past the last "
+                        "row returns an empty array."
+                    ),
+                },
+                "search_type": _SEARCH_TYPE_PARAM,
+                "data_state": {
+                    "type": "string",
+                    "enum": ["final", "all", "hourly_all"],
+                    "description": (
+                        "Data freshness. Default 'final' (finalized "
+                        "data only). 'all' adds fresh data that is not "
+                        "final yet. 'hourly_all' is required when "
+                        "grouping by 'hour'; hourly data covers up to "
+                        "the last 10 days and may be partial."
+                    ),
+                },
+                "aggregation_type": {
+                    "type": "string",
+                    "enum": [
+                        "auto",
+                        "byPage",
+                        "byProperty",
+                        "byNewsShowcasePanel",
+                    ],
+                    "description": (
+                        "How results are aggregated. Default 'auto' "
+                        "(the API picks). 'byPage' aggregates by URL; "
+                        "'byProperty' by property, and cannot be used "
+                        "when grouping or filtering by page or with "
+                        "search_type 'discover' / 'googleNews'. "
+                        "'byNewsShowcasePanel' needs a "
+                        "searchAppearance filter equal to "
+                        "'NEWS_SHOWCASE' and search_type 'discover' or "
+                        "'googleNews'."
+                    ),
+                },
                 "dimension_filter_groups": {
                     "type": "array",
                     "items": {"type": "object"},
@@ -151,7 +233,15 @@ TOOLS: list[Tool] = [
                         "payload (list of {groupType: 'and', filters: "
                         "[{dimension, operator ('equals'|'contains'|"
                         "'notContains'|'notEquals'|'includingRegex'|"
-                        "'excludingRegex'), expression}]}). Passed "
+                        "'excludingRegex'), expression}], filterLists: "
+                        "[{dimension: 'country'|'device', expressions: "
+                        "[...]}]}). Filter dimensions include "
+                        "brandedClassification ('BRANDED' / "
+                        "'NON_BRANDED', 'equals' only, not combinable "
+                        "with a 'query' filter). A filterLists entry "
+                        "matches rows whose value equals any of its "
+                        "expressions; the same dimension cannot appear "
+                        "in both filters and filterLists. Passed "
                         "through verbatim to the REST API."
                     ),
                 },
@@ -261,7 +351,8 @@ TOOLS: list[Tool] = [
             "merge the periods — the agent must align by the first key "
             "in each row. Read-only. Two REST calls are issued per "
             "invocation. Defaults: dimensions=['query'], row_limit=100 "
-            "per period. For a single-period query use "
+            "per period; search_type, when given, applies to both "
+            "periods. For a single-period query use "
             "search_console_analytics_query."
         ),
         inputSchema={
@@ -302,14 +393,7 @@ TOOLS: list[Tool] = [
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "enum": [
-                            "query",
-                            "page",
-                            "country",
-                            "device",
-                            "date",
-                            "searchAppearance",
-                        ],
+                        "enum": [*_GROUP_DIMENSIONS],
                     },
                     "minItems": 1,
                     "maxItems": 4,
@@ -317,7 +401,9 @@ TOOLS: list[Tool] = [
                         "Dimensions shared across both periods. "
                         "Default ['query']. Use ['page'] to compare "
                         "URL-level changes, ['device'] for device "
-                        "shifts."
+                        "shifts, ['brandedClassification'] for the "
+                        "'BRANDED' / 'NON_BRANDED' split (no rows for "
+                        "properties without that data)."
                     ),
                 },
                 "row_limit": {
@@ -328,6 +414,7 @@ TOOLS: list[Tool] = [
                         "and period 2."
                     ),
                 },
+                "search_type": _SEARCH_TYPE_PARAM,
             },
             "required": [
                 "start_date_1",

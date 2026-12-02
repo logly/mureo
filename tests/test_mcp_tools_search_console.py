@@ -338,6 +338,141 @@ class TestAnalyticsHandlers:
         assert "period_2" in parsed
         assert mock_client.query_analytics.await_count == 2
 
+    async def test_query_analytics_forwards_request_options(self) -> None:
+        h = _import_handlers()
+        mock_creds, mock_client = _setup_handler_mocks(h)
+        mock_client.query_analytics.return_value = []
+        with (
+            patch.object(h, "load_google_ads_credentials", return_value=mock_creds),
+            patch.object(h, "create_search_console_client", return_value=mock_client),
+        ):
+            await h.handle_analytics_query(
+                {
+                    "site_url": "https://example.com/",
+                    "start_date": "2026-01-01",
+                    "end_date": "2026-01-31",
+                    "search_type": "news",
+                    "data_state": "all",
+                    "aggregation_type": "byProperty",
+                    "start_row": 0,
+                }
+            )
+
+        call_kwargs = mock_client.query_analytics.call_args[1]
+        assert call_kwargs["search_type"] == "news"
+        assert call_kwargs["data_state"] == "all"
+        assert call_kwargs["aggregation_type"] == "byProperty"
+        assert call_kwargs["start_row"] == 0
+
+    async def test_query_analytics_omitted_options_pass_none(self) -> None:
+        h = _import_handlers()
+        mock_creds, mock_client = _setup_handler_mocks(h)
+        mock_client.query_analytics.return_value = []
+        with (
+            patch.object(h, "load_google_ads_credentials", return_value=mock_creds),
+            patch.object(h, "create_search_console_client", return_value=mock_client),
+        ):
+            await h.handle_analytics_query(
+                {
+                    "site_url": "https://example.com/",
+                    "start_date": "2026-01-01",
+                    "end_date": "2026-01-31",
+                }
+            )
+
+        call_kwargs = mock_client.query_analytics.call_args[1]
+        for key in ("search_type", "data_state", "aggregation_type", "start_row"):
+            assert key in call_kwargs
+            assert call_kwargs[key] is None
+
+    async def test_compare_periods_forwards_search_type(self) -> None:
+        h = _import_handlers()
+        mock_creds, mock_client = _setup_handler_mocks(h)
+        mock_client.query_analytics.side_effect = [[], []]
+        with (
+            patch.object(h, "load_google_ads_credentials", return_value=mock_creds),
+            patch.object(h, "create_search_console_client", return_value=mock_client),
+        ):
+            await h.handle_analytics_compare_periods(
+                {
+                    "site_url": "https://example.com/",
+                    "start_date_1": "2026-01-01",
+                    "end_date_1": "2026-01-31",
+                    "start_date_2": "2026-02-01",
+                    "end_date_2": "2026-02-28",
+                    "search_type": "discover",
+                }
+            )
+
+        calls = mock_client.query_analytics.call_args_list
+        assert len(calls) == 2
+        assert all(c[1]["search_type"] == "discover" for c in calls)
+
+
+# ---------------------------------------------------------------------------
+# Search Analytics request option schema tests
+# ---------------------------------------------------------------------------
+
+_EXPECTED_SEARCH_TYPES = [
+    "web",
+    "image",
+    "video",
+    "news",
+    "discover",
+    "googleNews",
+    "webMultimodal",
+]
+
+
+def _input_schema(tool_name: str) -> dict[str, Any]:
+    mod = _import_tools()
+    tool = next(t for t in mod.TOOLS if t.name == tool_name)
+    return tool.inputSchema
+
+
+@pytest.mark.unit
+class TestAnalyticsRequestOptionSchema:
+    def test_query_dimensions_include_hour_and_branded(self) -> None:
+        schema = _input_schema("search_console_analytics_query")
+        enum = schema["properties"]["dimensions"]["items"]["enum"]
+        assert "hour" in enum
+        assert "brandedClassification" in enum
+
+    def test_compare_dimensions_include_branded_not_hour(self) -> None:
+        schema = _input_schema("search_console_analytics_compare_periods")
+        enum = schema["properties"]["dimensions"]["items"]["enum"]
+        assert "brandedClassification" in enum
+        assert "hour" not in enum
+
+    def test_query_option_enums(self) -> None:
+        props = _input_schema("search_console_analytics_query")["properties"]
+        assert props["search_type"]["enum"] == _EXPECTED_SEARCH_TYPES
+        assert props["data_state"]["enum"] == ["final", "all", "hourly_all"]
+        assert props["aggregation_type"]["enum"] == [
+            "auto",
+            "byPage",
+            "byProperty",
+            "byNewsShowcasePanel",
+        ]
+        assert props["start_row"]["type"] == "integer"
+        assert props["start_row"]["minimum"] == 0
+
+    def test_compare_search_type_only_new_option(self) -> None:
+        props = _input_schema("search_console_analytics_compare_periods")["properties"]
+        assert props["search_type"]["enum"] == _EXPECTED_SEARCH_TYPES
+        for key in ("data_state", "aggregation_type", "start_row"):
+            assert key not in props
+
+    @pytest.mark.parametrize(
+        "tool_name",
+        [
+            "search_console_analytics_query",
+            "search_console_analytics_compare_periods",
+        ],
+    )
+    def test_additional_properties_still_false(self, tool_name: str) -> None:
+        assert _input_schema(tool_name)["additionalProperties"] is False
+
 
 # ---------------------------------------------------------------------------
 # Sitemap handler tests
