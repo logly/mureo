@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **A Meta Ads request the platform rejects as invalid is no longer reported as a credential failure.** The Marketing API puts the error type `OAuthException` on validation and rate-limit errors as well as on token errors, and any response of that type was returned as `{"status": "auth_error", "auth_cause": "token_invalid"}`, which tells the operator to authorize again and makes a report treat the platform as unreadable. A response now counts as a credential failure when it is HTTP 401, carries error code 102 or 190, carries a permission code (10, 200–299) with that type, or has that type and no code. Everything else, including error code 100 for an invalid parameter, is returned as an API error with the platform's own message.
+
 ## [0.50.0] - 2026-12-02
 
 ### Added
