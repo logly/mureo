@@ -293,9 +293,9 @@ TOOLS: list[Tool] = [
                         "meta_ads_videos_upload / "
                         "meta_ads_videos_upload_file. When supplied, "
                         "the creative becomes a video Lead Ad — "
-                        "object_story_spec.video_data is used (not "
-                        "link_data) and lead_gen_form_id is nested "
-                        "under call_to_action.value. image_url is "
+                        "object_story_spec.video_data is used instead "
+                        "of link_data, and link_url moves into its "
+                        "call_to_action.value. image_url is "
                         "rejected in video mode; supply image_hash "
                         "directly as the thumbnail."
                     ),

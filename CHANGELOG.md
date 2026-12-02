@@ -3,6 +3,7 @@
 ### Fixed
 
 - **A Meta Ads request the platform rejects as invalid is no longer reported as a credential failure.** The Marketing API puts the error type `OAuthException` on validation and rate-limit errors as well as on token errors, and any response of that type was returned as `{"status": "auth_error", "auth_cause": "token_invalid"}`, which tells the operator to authorize again and makes a report treat the platform as unreadable. A response now counts as a credential failure when it is HTTP 401, carries error code 102 or 190, carries a permission code (10, 200–299) with that type, or has that type and no code. Everything else, including error code 100 for an invalid parameter, is returned as an API error with the platform's own message.
+- **`meta_ads_creatives_create_lead` attaches the Instant Form on image creatives.** For an image creative the form id was sent directly on `object_story_spec.link_data`, which is not a field the Marketing API documents there. It is now sent under `link_data.call_to_action.value.lead_gen_form_id`, where the Marketing API takes it; video creatives already sent it there. The tool's arguments and return shape are unchanged.
 
 ## [0.50.0] - 2026-12-02
 
