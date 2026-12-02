@@ -300,6 +300,83 @@ class TestAuthFailureClassification:
             await client._get("/test")
         assert not isinstance(excinfo.value, PlatformAuthError)
 
+    @pytest.mark.parametrize(
+        "error",
+        [
+            # an unsupported field in a creative spec
+            {"message": "Invalid parameter", "code": 100, "error_subcode": 1443050},
+            # rate limits
+            {"message": "Application request limit reached", "code": 4},
+            {"message": "User request limit reached", "code": 17},
+            # a temporary platform failure
+            {"message": "Service temporarily unavailable", "code": 2},
+            # the codes on either side of the permission range
+            {"message": "x", "code": 199},
+            {"message": "x", "code": 300},
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_oauth_exception_type_on_a_request_error_is_not_an_auth_error(
+        self, client: MetaAdsApiClient, error: dict
+    ) -> None:
+        """Meta stamps ``OAuthException`` on validation and rate errors too.
+        Beside a code that describes the request, the type says nothing
+        about the token."""
+        self._respond(client, 400, {"error": {**error, "type": "OAuthException"}})
+        with pytest.raises(RuntimeError) as excinfo:
+            await client._get("/test")
+        assert not isinstance(excinfo.value, PlatformAuthError)
+
+    @pytest.mark.parametrize("code", [10, 200, 294])
+    @pytest.mark.asyncio
+    async def test_oauth_exception_type_with_a_permission_code_is_an_auth_error(
+        self, client: MetaAdsApiClient, code: int
+    ) -> None:
+        """A grant the token lacks is fixed by authorizing again."""
+        body = {"error": {"message": "x", "type": "OAuthException", "code": code}}
+        self._respond(client, 403, body)
+        with pytest.raises(PlatformAuthError):
+            await client._get("/test")
+
+    @pytest.mark.asyncio
+    async def test_permission_code_without_the_oauth_type_is_not_an_auth_error(
+        self, client: MetaAdsApiClient
+    ) -> None:
+        self._respond(client, 400, {"error": {"message": "x", "code": 200}})
+        with pytest.raises(RuntimeError) as excinfo:
+            await client._get("/test")
+        assert not isinstance(excinfo.value, PlatformAuthError)
+
+    @pytest.mark.parametrize("code", ["absent", None, "100", True])
+    @pytest.mark.asyncio
+    async def test_oauth_exception_type_without_an_integer_code_is_an_auth_error(
+        self, client: MetaAdsApiClient, code: object
+    ) -> None:
+        """With no integer code to discriminate, the type is all there is."""
+        error: dict = {"message": "Invalid access token", "type": "OAuthException"}
+        if code != "absent":
+            error["code"] = code
+        self._respond(client, 400, {"error": error})
+        with pytest.raises(PlatformAuthError):
+            await client._get("/test")
+
+    @pytest.mark.asyncio
+    async def test_401_is_an_auth_error_even_with_a_request_code(
+        self, client: MetaAdsApiClient
+    ) -> None:
+        self._respond(client, 401, {"error": {"message": "x", "code": 100}})
+        with pytest.raises(PlatformAuthError):
+            await client._get("/test")
+
+    @pytest.mark.parametrize("code", [102, 190])
+    @pytest.mark.asyncio
+    async def test_credential_code_is_an_auth_error_whatever_the_type(
+        self, client: MetaAdsApiClient, code: int
+    ) -> None:
+        self._respond(client, 400, {"error": {"message": "x", "code": code}})
+        with pytest.raises(PlatformAuthError):
+            await client._get("/test")
+
 
 @pytest.mark.unit
 class TestErrorDetail:

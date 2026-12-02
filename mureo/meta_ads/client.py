@@ -44,33 +44,44 @@ _MAX_RETRIES = 3
 _INITIAL_BACKOFF_SECONDS = 1.0
 
 # Meta answers an expired or revoked token with HTTP 400, not 401, so the
-# status code alone cannot tell a dead credential from a bad request.
-# ``OAuthException`` -- and error code 190 with its session sibling 102 -- is
-# the discriminator Meta documents, and it is what lets an auth failure reach
-# a report skill as a distinct outcome instead of as one more untyped
-# ``API error: ...`` string that reads like a quiet account (#580).
+# status code alone cannot tell a dead credential from a bad request. Error
+# code 190 with its session sibling 102 is the discriminator Meta documents,
+# and it is what lets an auth failure reach a report skill as a distinct
+# outcome instead of as one more untyped ``API error: ...`` string that reads
+# like a quiet account (#580). The ``OAuthException`` type alone is not one:
+# Meta also stamps it on validation (100) and rate-limit errors, so beside a
+# code it counts only for the permission codes (10, 200-299), where the token
+# lacks a grant, and it decides by itself only when the body carries no
+# integer code.
 _META_OAUTH_ERROR_TYPE = "OAuthException"
 _META_AUTH_ERROR_CODES = frozenset({102, 190})
+_META_PERMISSION_DENIED_CODE = 10
+_META_PERMISSION_CODE_RANGE = range(200, 300)
 _META_AUTH_HTTP_STATUS = 401
 
 
 def _is_meta_auth_failure(status_code: int, error: dict[str, Any]) -> bool:
     """True when Meta refused the credential rather than the request.
 
-    Deliberately narrow. Reporting a validation failure as an auth failure
-    would send the operator to re-authorize a healthy account and would
-    withhold a report section that had perfectly good data behind it.
+    HTTP 401 always is. Otherwise the error code decides: 102 and 190 are,
+    a permission code is when the type is ``OAuthException``, and any other
+    integer code is not. Only a body with no integer code falls back to the
+    type. Reporting a validation failure as an auth failure would send the
+    operator to re-authorize a healthy account and would withhold a report
+    section that had perfectly good data behind it.
     """
     if status_code == _META_AUTH_HTTP_STATUS:
         return True
-    if error.get("type") == _META_OAUTH_ERROR_TYPE:
-        return True
     code = error.get("code")
-    return (
-        isinstance(code, int)
-        and not isinstance(code, bool)
-        and code in _META_AUTH_ERROR_CODES
+    is_oauth_type = error.get("type") == _META_OAUTH_ERROR_TYPE
+    if not isinstance(code, int) or isinstance(code, bool):
+        return is_oauth_type
+    if code in _META_AUTH_ERROR_CODES:
+        return True
+    is_permission_code = (
+        code == _META_PERMISSION_DENIED_CODE or code in _META_PERMISSION_CODE_RANGE
     )
+    return is_oauth_type and is_permission_code
 
 
 def _raise_meta_api_error(resp: httpx.Response, method: str, path: str) -> NoReturn:
