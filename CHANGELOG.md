@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **`meta_ads_creatives_create_lead` attaches the Instant Form on image creatives.** For an image creative the form id was sent directly on `object_story_spec.link_data`, which is not a field the Marketing API documents there. It is now sent under `link_data.call_to_action.value.lead_gen_form_id`, where the Marketing API takes it; video creatives already sent it there. The tool's arguments and return shape are unchanged.
+
 ## [0.50.0] - 2026-12-02
 
 ### Added

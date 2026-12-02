@@ -356,17 +356,15 @@ class CreativesMixin:
     ) -> dict[str, Any]:
         """Create an AdCreative wired to a Meta Instant Form (Lead Ad).
 
-        Image mode (default): builds
-        ``object_story_spec.link_data.lead_gen_form_id`` so the
-        creative can be attached to an Ad whose Ad Set uses
-        ``optimization_goal=LEAD_GENERATION`` under a campaign with
-        ``objective=OUTCOME_LEADS``.
+        Both modes nest the form id under
+        ``call_to_action.value.lead_gen_form_id``, the field the
+        Marketing API reads it from, so the creative can be attached to
+        an Ad whose Ad Set uses ``optimization_goal=LEAD_GENERATION``
+        under a campaign with ``objective=OUTCOME_LEADS``.
 
-        Video mode (``video_id`` supplied): builds
-        ``object_story_spec.video_data`` with ``lead_gen_form_id``
-        nested under ``call_to_action.value`` — Meta routes Instant
-        Form attachments for video creatives through that path, not
-        ``link_data``.
+        Image mode (default) builds ``object_story_spec.link_data``;
+        video mode (``video_id`` supplied) builds ``video_data``, whose
+        ``call_to_action.value`` also carries the link.
 
         Args:
             name: Internal creative label shown in Ads Manager.
@@ -454,8 +452,10 @@ class CreativesMixin:
 
         link_data: dict[str, Any] = {
             "link": link_url,
-            "lead_gen_form_id": form_id,
-            "call_to_action": {"type": call_to_action},
+            "call_to_action": {
+                "type": call_to_action,
+                "value": {"lead_gen_form_id": form_id},
+            },
         }
 
         if image_url and not image_hash:

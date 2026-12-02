@@ -795,9 +795,10 @@ class TestCreativesMixin:
 
     @pytest.mark.asyncio
     async def test_create_lead_ad_creative_attaches_form_id(self, client) -> None:
-        """Lead Ad creative must surface ``lead_gen_form_id`` inside
-        ``link_data`` — this is the API contract that turns a normal
-        link creative into a Lead Ad."""
+        """An image Lead Ad creative carries ``lead_gen_form_id`` under
+        ``link_data.call_to_action.value``. ``link_data`` itself has no
+        such field, so a form id placed directly on it never attaches
+        the form."""
         await client.create_lead_ad_creative(
             "LeadCreative1",
             "page1",
@@ -807,8 +808,10 @@ class TestCreativesMixin:
         data = client._post.call_args[0][1]
         spec = json.loads(data["object_story_spec"])
         assert spec["page_id"] == "page1"
-        assert spec["link_data"]["lead_gen_form_id"] == "form_99"
-        assert spec["link_data"]["link"] == "https://example.com/landing"
+        link_data = spec["link_data"]
+        assert link_data["call_to_action"]["value"] == {"lead_gen_form_id": "form_99"}
+        assert "lead_gen_form_id" not in link_data
+        assert link_data["link"] == "https://example.com/landing"
 
     @pytest.mark.asyncio
     async def test_create_lead_ad_creative_defaults_cta_to_sign_up(
@@ -823,7 +826,7 @@ class TestCreativesMixin:
             "https://example.com",
         )
         spec = json.loads(client._post.call_args[0][1]["object_story_spec"])
-        assert spec["link_data"]["call_to_action"] == {"type": "SIGN_UP"}
+        assert spec["link_data"]["call_to_action"]["type"] == "SIGN_UP"
 
     @pytest.mark.asyncio
     async def test_create_lead_ad_creative_accepts_alternate_cta(self, client) -> None:
@@ -838,7 +841,10 @@ class TestCreativesMixin:
             call_to_action="APPLY_NOW",
         )
         spec = json.loads(client._post.call_args[0][1]["object_story_spec"])
-        assert spec["link_data"]["call_to_action"] == {"type": "APPLY_NOW"}
+        assert spec["link_data"]["call_to_action"] == {
+            "type": "APPLY_NOW",
+            "value": {"lead_gen_form_id": "form_42"},
+        }
 
     @pytest.mark.asyncio
     async def test_create_lead_ad_creative_with_image_hash(self, client) -> None:
@@ -916,10 +922,9 @@ class TestCreativesMixin:
     async def test_create_lead_ad_creative_with_video_uses_video_data(
         self, client
     ) -> None:
-        """Lead Ad with video_id uses ``video_data`` payload with the
-        lead_gen_form_id nested under ``call_to_action.value`` — that's
-        how Meta routes the Instant Form attachment for video creatives
-        (not under ``link_data`` like image creatives)."""
+        """Lead Ad with video_id uses the ``video_data`` payload, whose
+        ``call_to_action.value`` carries the lead_gen_form_id and, unlike
+        an image creative, the link as well."""
         await client.create_lead_ad_creative(
             "LeadCreativeVideo",
             "page1",
