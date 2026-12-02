@@ -2,7 +2,7 @@
 name: _mureo-shared
 description: "mureo: Shared patterns for authentication, security rules, and output formatting."
 metadata:
-  version: 0.49.1
+  version: 0.50.0
   openclaw:
     category: "advertising"
     requires:
