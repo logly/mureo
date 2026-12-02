@@ -203,6 +203,10 @@ async def handle_analytics_query(args: dict[str, Any]) -> list[TextContent]:
         dimensions=_opt(args, "dimensions"),
         row_limit=_opt(args, "row_limit", 100),
         dimension_filter_groups=_opt(args, "dimension_filter_groups"),
+        search_type=_opt(args, "search_type"),
+        data_state=_opt(args, "data_state"),
+        aggregation_type=_opt(args, "aggregation_type"),
+        start_row=_opt(args, "start_row"),
     )
     return _json_result(result)
 
@@ -273,6 +277,7 @@ async def handle_analytics_compare_periods(
     site_url = _resolve_site_url(args)
     dimensions = _opt(args, "dimensions", ["query"])
     row_limit = _opt(args, "row_limit", 100)
+    search_type = _opt(args, "search_type")
 
     period_1 = await client.query_analytics(
         site_url=site_url,
@@ -280,6 +285,7 @@ async def handle_analytics_compare_periods(
         end_date=_require(args, "end_date_1"),
         dimensions=dimensions,
         row_limit=row_limit,
+        search_type=search_type,
     )
     period_2 = await client.query_analytics(
         site_url=site_url,
@@ -287,6 +293,7 @@ async def handle_analytics_compare_periods(
         end_date=_require(args, "end_date_2"),
         dimensions=dimensions,
         row_limit=row_limit,
+        search_type=search_type,
     )
 
     return _json_result({"period_1": period_1, "period_2": period_2})

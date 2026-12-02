@@ -575,6 +575,8 @@ Search Console tools reuse the same Google OAuth2 credentials as Google Ads -- n
 | `search_console_analytics_device_breakdown` | Get performance breakdown by device | `start_date`, `end_date` |
 | `search_console_analytics_compare_periods` | Compare search performance across time periods | `start_date_1`, `end_date_1`, `start_date_2`, `end_date_2` |
 
+`search_console_analytics_query` also takes optional Search Analytics request fields: `search_type` selects the surface (`web` by default, or `image`, `video`, `news`, `discover`, `googleNews`, `webMultimodal`), `data_state` selects finalized data only (`final`, the default) or adds fresh data (`all`, or `hourly_all` for the `hour` dimension, which covers up to the last 10 days), `aggregation_type` selects `auto`, `byPage`, `byProperty` or `byNewsShowcasePanel`, and `start_row` pages past `row_limit`. `dimensions` also accepts `hour` and `brandedClassification`, and `dimension_filter_groups` is passed through verbatim, so it can carry `brandedClassification` filters and `filterLists`. Only the response's `rows` are returned, so with `all` / `hourly_all` the latest rows may be partial without being marked. `search_console_analytics_compare_periods` takes `search_type`, applied to both periods, and its `dimensions` accept `brandedClassification` but not `hour`. Omitted arguments leave the request unchanged.
+
 #### Sitemaps
 
 | Tool | Description | Required Parameters |

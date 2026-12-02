@@ -24,6 +24,27 @@ BASE_URL = "https://www.googleapis.com/webmasters/v3"
 INSPECTION_URL = "https://searchconsole.googleapis.com/v1"
 
 
+def _analytics_body(
+    start_date: str,
+    end_date: str,
+    row_limit: int,
+    optional: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a searchAnalytics.query request body.
+
+    ``optional`` maps API body keys to caller values; a key is sent only
+    when its value is not ``None``, so an omitted argument leaves the
+    request exactly as the API defaults would have it (``0`` is a real
+    ``startRow`` and is sent).
+    """
+    return {
+        "startDate": start_date,
+        "endDate": end_date,
+        "rowLimit": row_limit,
+        **{key: value for key, value in optional.items() if value is not None},
+    }
+
+
 class SearchConsoleApiClient:
     """Google Search Console API client.
 
@@ -133,6 +154,11 @@ class SearchConsoleApiClient:
         dimensions: list[str] | None = None,
         row_limit: int = 100,
         dimension_filter_groups: list[dict[str, Any]] | None = None,
+        *,
+        search_type: str | None = None,
+        data_state: str | None = None,
+        aggregation_type: str | None = None,
+        start_row: int | None = None,
     ) -> list[dict[str, Any]]:
         """Query search analytics data.
 
@@ -140,24 +166,31 @@ class SearchConsoleApiClient:
             site_url: The site URL (e.g., "https://example.com/")
             start_date: Start date in YYYY-MM-DD format
             end_date: End date in YYYY-MM-DD format
-            dimensions: List of dimensions (query, page, country, device, date)
+            dimensions: List of dimensions (query, page, country, device,
+                date, searchAppearance, hour, brandedClassification)
             row_limit: Maximum number of rows to return (default: 100)
-            dimension_filter_groups: Optional filter groups
+            dimension_filter_groups: Optional filter groups, sent verbatim
+            search_type, data_state, aggregation_type, start_row: Optional
+                ``type`` / ``dataState`` / ``aggregationType`` / zero-based
+                ``startRow``, each sent only when not None
 
         Returns:
             List of row dicts with keys, clicks, impressions, ctr, position.
         """
         encoded = self._encode_site_url(site_url)
-        body: dict[str, Any] = {
-            "startDate": start_date,
-            "endDate": end_date,
-            "rowLimit": row_limit,
-        }
-        if dimensions is not None:
-            body["dimensions"] = dimensions
-        if dimension_filter_groups is not None:
-            body["dimensionFilterGroups"] = dimension_filter_groups
-
+        body = _analytics_body(
+            start_date,
+            end_date,
+            row_limit,
+            {
+                "dimensions": dimensions,
+                "dimensionFilterGroups": dimension_filter_groups,
+                "type": search_type,
+                "dataState": data_state,
+                "aggregationType": aggregation_type,
+                "startRow": start_row,
+            },
+        )
         data = await self._post(
             f"{BASE_URL}/sites/{encoded}/searchAnalytics/query", body
         )

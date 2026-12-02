@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- **`search_console_analytics_query` takes the remaining Search Analytics request fields.** `search_type` (API `type`: `web`, the default, `image`, `video`, `news`, `discover`, `googleNews`, or `webMultimodal` for Google Lens, Circle to Search and image-upload results), `data_state` (`final`, the default, `all` to include fresh data that is not final yet, or `hourly_all`, needed for the new `hour` dimension and covering up to the last 10 days), `aggregation_type` (`auto`, the default, `byPage`, `byProperty`, which cannot be used when grouping or filtering by page or with `discover` / `googleNews`, or `byNewsShowcasePanel`, which needs a `NEWS_SHOWCASE` searchAppearance filter and `discover` or `googleNews`) and `start_row` (zero-based, non-negative, to page past `row_limit`). `dimensions` also accepts `hour` and `brandedClassification` (`BRANDED` / `NON_BRANDED`; properties without that data return no rows), and the `dimension_filter_groups` description now covers `brandedClassification` filters (`equals` only, not combinable with a `query` filter) and `filterLists` (`country` / `device`, a dimension not repeated in `filters`); the groups are still passed through verbatim. `search_console_analytics_compare_periods` takes `search_type`, applied to both periods, and its `dimensions` accept `brandedClassification` (not `hour`, since it has no `data_state`). An omitted argument leaves the request body exactly as before, and the return shape is unchanged: only the response's `rows`, so with `all` / `hourly_all` the latest rows may be partial without being marked. See the Search Console section of `docs/mcp-server.md`.
+
 ## [0.49.1] - 2026-11-30
 
 ### Fixed
