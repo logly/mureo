@@ -145,12 +145,14 @@ async def handle_ad_sets_list(args: dict[str, Any]) -> list[TextContent]:
 @api_error_handler
 async def handle_ad_sets_create(args: dict[str, Any]) -> list[TextContent]:
     _validate_positive_money(args, "daily_budget", "bid_amount")
+    schedule = _ad_set_schedule(args)
     client = await _get_client(args)
     if client is None:
         return _no_meta_creds()
     kwargs: dict[str, Any] = {
         "campaign_id": _require(args, "campaign_id"),
         "name": _require(args, "name"),
+        **schedule,
     }
     for key in (
         "daily_budget",
@@ -162,6 +164,7 @@ async def handle_ad_sets_create(args: dict[str, Any]) -> list[TextContent]:
         "bid_strategy",
         "bid_constraints",
         "promoted_object",
+        "destination_type",
     ):
         val = _opt(args, key)
         if val is not None:
@@ -170,64 +173,94 @@ async def handle_ad_sets_create(args: dict[str, Any]) -> list[TextContent]:
     return _json_result(result)
 
 
-def _normalized_end_time(value: Any) -> int | str:
-    """Validate an ad-set ``end_time`` argument and normalize the zero form.
+def _normalized_schedule_time(
+    value: Any, *, field: str, zero_clears: bool
+) -> int | str:
+    """Validate an ad-set ``start_time`` / ``end_time`` argument.
 
     Meta's documented convention for "no end date, run continuously" is
     ``end_time=0``; the string ``"0"`` is wire-identical once form-encoded,
-    so it is normalized to the integer ``0`` here — otherwise it could
-    sidestep the lifetime-budget contradiction guard below.
+    so with ``zero_clears`` it is normalized to the integer ``0`` here —
+    otherwise it could sidestep the lifetime-budget contradiction guard
+    below. ``start_time`` has no such convention, so without ``zero_clears``
+    both zero forms are refused like any other non-time value.
     """
-    err = ValueError(
-        "end_time must be an ISO 8601 datetime string, a UNIX timestamp, "
-        f"or 0 to clear the end date (got {value!r})"
+    accepted = (
+        "an ISO 8601 datetime string, a UNIX timestamp, or 0 to clear the end date"
+        if zero_clears
+        else "an ISO 8601 datetime string or a UNIX timestamp"
     )
+    err = ValueError(f"{field} must be {accepted} (got {value!r})")
     if isinstance(value, bool):
         raise err
     if isinstance(value, int):
-        if value < 0:
+        if value < 0 or (value == 0 and not zero_clears):
             raise err
         return value
     if isinstance(value, str):
         stripped = value.strip()
-        if not stripped:
+        if not stripped or (stripped == "0" and not zero_clears):
             raise err
         return 0 if stripped == "0" else value
     raise err
 
 
-def _validate_ad_set_schedule_and_budget(args: dict[str, Any]) -> int | str | None:
+# Ad-set schedule fields and whether 0 is accepted as "clear" (Meta's
+# end_time=0 = no end date; start_time has no such value).
+_SCHEDULE_TIME_FIELDS: tuple[tuple[str, bool], ...] = (
+    ("start_time", False),
+    ("end_time", True),
+)
+
+
+def _ad_set_schedule(args: dict[str, Any]) -> dict[str, int | str]:
+    """Return the validated ``start_time`` / ``end_time`` present in ``args``.
+
+    Built outside the generic key loop because ``end_time=0`` is a
+    meaningful value that a falsy check must not drop.
+    """
+    return {
+        field: _normalized_schedule_time(
+            args[field], field=field, zero_clears=zero_clears
+        )
+        for field, zero_clears in _SCHEDULE_TIME_FIELDS
+        if args.get(field) is not None
+    }
+
+
+def _validate_ad_set_schedule_and_budget(
+    args: dict[str, Any],
+) -> dict[str, int | str]:
     """Reject contradictory ad-set budget/schedule updates before dispatch.
 
     Meta treats daily_budget and lifetime_budget as mutually exclusive on an
     ad set, and a lifetime budget requires a schedule end — while end_time=0
-    means "no end date". Returns the normalized end_time (or None if absent).
+    means "no end date". Returns the validated schedule fields
+    (see :func:`_ad_set_schedule`).
     """
     if args.get("daily_budget") is not None and args.get("lifetime_budget") is not None:
         raise ValueError(
             "daily_budget and lifetime_budget are mutually exclusive on an "
             "ad set — supply only one."
         )
-    if args.get("end_time") is None:
-        return None
-    end_time = _normalized_end_time(args["end_time"])
-    if end_time == 0 and args.get("lifetime_budget") is not None:
+    schedule = _ad_set_schedule(args)
+    if schedule.get("end_time") == 0 and args.get("lifetime_budget") is not None:
         raise ValueError(
             "end_time=0 (no end date) cannot be combined with lifetime_budget "
             "— a lifetime budget requires a schedule end."
         )
-    return end_time
+    return schedule
 
 
 @api_error_handler
 async def handle_ad_sets_update(args: dict[str, Any]) -> list[TextContent]:
     _validate_positive_money(args, "daily_budget", "lifetime_budget", "bid_amount")
-    end_time = _validate_ad_set_schedule_and_budget(args)
+    schedule = _validate_ad_set_schedule_and_budget(args)
     client = await _get_client(args)
     if client is None:
         return _no_meta_creds()
     ad_set_id = _require(args, "ad_set_id")
-    update_kwargs: dict[str, Any] = {}
+    update_kwargs: dict[str, Any] = dict(schedule)
     for key in (
         "name",
         "status",
@@ -238,14 +271,11 @@ async def handle_ad_sets_update(args: dict[str, Any]) -> list[TextContent]:
         "bid_amount",
         "bid_constraints",
         "promoted_object",
+        "destination_type",
     ):
         val = _opt(args, key)
         if val is not None:
             update_kwargs[key] = val
-    # end_time is handled outside the loop: 0 is a meaningful value (clear
-    # the end date, Meta convention), so a falsy check must not drop it.
-    if end_time is not None:
-        update_kwargs["end_time"] = end_time
     replace_targeting = bool(args.get("replace_targeting", False))
     result = await client.update_ad_set(
         ad_set_id, replace_targeting=replace_targeting, **update_kwargs

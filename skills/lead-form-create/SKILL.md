@@ -76,7 +76,7 @@ Call `meta_ads_lead_forms_create` with the collected parameters. On success, rep
 
 ### Suggest the natural next step
 
-After the form is created, suggest using it in a Lead Ad creative: "To wire this form into an ad, run `meta_ads_creatives_create_lead` with `form_id=<new_id>`, `page_id=<page_id>`, and either an `image_hash` or a `video_id`." Stop there — building the creative belongs to a separate flow; this skill's job is the form.
+After the form is created, suggest using it in a Lead Ad creative: "To wire this form into an ad, run `meta_ads_creatives_create_lead` with `form_id=<new_id>`, `page_id=<page_id>`, and either an `image_hash` or a `video_id`; the ad must go in an ad set whose `destination_type` is `ON_AD`." Stop there — building the creative belongs to a separate flow; this skill's job is the form.
 
 ### Edge cases
 

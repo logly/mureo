@@ -6,10 +6,32 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Dict-valued update kwargs that Meta requires form-encoded as JSON
-# (like ``targeting``). ``targeting`` itself is handled separately
-# because it also carries the read-modify-write merge.
-_JSON_DICT_KWARGS: frozenset[str] = frozenset({"bid_constraints", "promoted_object"})
+# Dict-valued ad set fields that Meta requires form-encoded as JSON (it
+# rejects a bare Python-repr dict).
+_JSON_DICT_KWARGS: frozenset[str] = frozenset(
+    {"targeting", "bid_constraints", "promoted_object"}
+)
+
+# Targeting sent on create when the caller supplies none (all of Japan).
+_DEFAULT_TARGETING: dict[str, Any] = {"geo_locations": {"countries": ["JP"]}}
+
+
+def _encode_ad_set_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """Build the form body for an ad set write from ``fields``.
+
+    ``None`` values are dropped (the field is left unset), and dict values of
+    the keys in ``_JSON_DICT_KWARGS`` are ``json.dumps``-encoded. Returns a new
+    dict; ``fields`` is not modified.
+    """
+    return {
+        key: (
+            json.dumps(value)
+            if key in _JSON_DICT_KWARGS and isinstance(value, dict)
+            else value
+        )
+        for key, value in fields.items()
+        if value is not None
+    }
 
 
 class AdSetsMixin:
@@ -37,7 +59,7 @@ class AdSetsMixin:
         "id,name,status,effective_status,campaign_id,daily_budget,"
         "lifetime_budget,billing_event,optimization_goal,targeting,start_time,"
         "end_time,created_time,updated_time,bid_amount,bid_strategy,"
-        "issues_info,promoted_object"
+        "issues_info,promoted_object,destination_type"
     )
 
     async def list_ad_sets(
@@ -95,6 +117,9 @@ class AdSetsMixin:
         bid_strategy: str | None = None,
         bid_constraints: dict[str, Any] | None = None,
         promoted_object: dict[str, Any] | None = None,
+        destination_type: str | None = None,
+        start_time: int | str | None = None,
+        end_time: int | str | None = None,
     ) -> dict[str, Any]:
         """Create an ad set
 
@@ -108,55 +133,49 @@ class AdSetsMixin:
             targeting: Targeting settings, sent to Meta as-is. Since
                 Marketing API v26.0 an ad set under a special-ad-category
                 campaign (HOUSING, EMPLOYMENT, CREDIT,
-                FINANCIAL_PRODUCTS_SERVICES) whose targeting is relaxable
-                must carry ``targeting_automation.advantage_audience``
-                explicitly set to 1 or 0 in here, or Meta rejects the
-                create call.
+                FINANCIAL_PRODUCTS_SERVICES) with relaxable targeting must set
+                ``targeting_automation.advantage_audience`` to 1 or 0 in here.
             status: Initial status (default: PAUSED)
             use_dynamic_creative: Enable dynamic creative
-            bid_amount: Bid amount in the currency's minor units (cents for
-                USD, whole yen for JPY; required for some optimization goals)
-            bid_strategy: Ad-set bid strategy. One of
-                LOWEST_COST_WITHOUT_CAP, LOWEST_COST_WITH_BID_CAP,
-                COST_CAP, LOWEST_COST_WITH_MIN_ROAS.
-            bid_constraints: Bid constraints dict, e.g.
-                ``{"roas_average_floor": 12000}`` for
-                LOWEST_COST_WITH_MIN_ROAS. Form-encoded via json.dumps.
-            promoted_object: Conversion target dict, e.g.
-                ``{"pixel_id": "123", "custom_event_type": "LEAD"}``.
-                Required for conversion optimization. json.dumps-encoded.
+            bid_amount: Bid amount in the currency's minor units (required
+                for some optimization goals)
+            bid_strategy: LOWEST_COST_WITHOUT_CAP, LOWEST_COST_WITH_BID_CAP,
+                COST_CAP or LOWEST_COST_WITH_MIN_ROAS.
+            bid_constraints: e.g. ``{"roas_average_floor": 12000}`` for
+                LOWEST_COST_WITH_MIN_ROAS. json.dumps-encoded.
+            promoted_object: Conversion target, e.g. ``{"pixel_id": "123",
+                "custom_event_type": "LEAD"}``, or ``{"page_id": "<page id>"}``
+                for an Instant Form. json.dumps-encoded.
+            destination_type: Where the ads send people (WEBSITE, ON_AD, ...).
+                Meta stores UNDEFINED when omitted; an Instant Form needs ON_AD.
+            start_time: Schedule start (ISO 8601 string or UNIX timestamp);
+                Meta starts at creation time when omitted.
+            end_time: Schedule end, same formats; 0 means no end date.
 
         Returns:
             Created ad set information.
         """
-        account_id = self._ad_account_id
-        data: dict[str, Any] = {
-            "campaign_id": campaign_id,
-            "name": name,
-            "billing_event": billing_event,
-            "optimization_goal": optimization_goal,
-            "status": status,
-        }
-        # Only include daily_budget if > 0 (CBO campaigns manage budget at campaign level)
-        if daily_budget > 0:
-            data["daily_budget"] = daily_budget
-        if bid_amount is not None:
-            data["bid_amount"] = bid_amount
-        if bid_strategy is not None:
-            data["bid_strategy"] = bid_strategy
-        if bid_constraints is not None:
-            data["bid_constraints"] = json.dumps(bid_constraints)
-        if promoted_object is not None:
-            data["promoted_object"] = json.dumps(promoted_object)
-        if targeting is not None:
-            data["targeting"] = json.dumps(targeting)
-        else:
-            # Default targeting (all of Japan)
-            data["targeting"] = json.dumps({"geo_locations": {"countries": ["JP"]}})
-        if use_dynamic_creative:
-            data["use_dynamic_creative"] = True
-
-        return await self._post(f"/{account_id}/adsets", data)
+        data = _encode_ad_set_fields(
+            {
+                "campaign_id": campaign_id,
+                "name": name,
+                "billing_event": billing_event,
+                "optimization_goal": optimization_goal,
+                "status": status,
+                # CBO campaigns manage budget at the campaign level
+                "daily_budget": daily_budget if daily_budget > 0 else None,
+                "bid_amount": bid_amount,
+                "bid_strategy": bid_strategy,
+                "bid_constraints": bid_constraints,
+                "promoted_object": promoted_object,
+                "destination_type": destination_type,
+                "start_time": start_time,
+                "end_time": end_time,
+                "targeting": _DEFAULT_TARGETING if targeting is None else targeting,
+                "use_dynamic_creative": True if use_dynamic_creative else None,
+            }
+        )
+        return await self._post(f"/{self._ad_account_id}/adsets", data)
 
     async def update_ad_set(
         self,
@@ -180,28 +199,18 @@ class AdSetsMixin:
             replace_targeting: When True, ``targeting`` replaces the whole
                 spec instead of being merged onto the current one.
             **kwargs: Fields to update (name, status, daily_budget,
-                      targeting, optimization_goal, etc.)
+                      lifetime_budget, start_time, end_time, targeting,
+                      optimization_goal, etc.)
 
         Returns:
             Update result.
         """
-        data: dict[str, Any] = {}
-        for key, value in kwargs.items():
-            if value is None:
-                continue
-            if key == "targeting" and isinstance(value, dict):
-                targeting = value
-                if not replace_targeting:
-                    targeting = await self._merge_targeting(ad_set_id, value)
-                data[key] = json.dumps(targeting)
-            elif key in _JSON_DICT_KWARGS and isinstance(value, dict):
-                # Nested dict fields must be form-encoded via json.dumps,
-                # same as targeting (Meta rejects a bare Python-repr dict).
-                data[key] = json.dumps(value)
-            else:
-                data[key] = value
-
-        return await self._post(f"/{ad_set_id}", data)
+        fields = kwargs
+        targeting = kwargs.get("targeting")
+        if isinstance(targeting, dict) and not replace_targeting:
+            merged = await self._merge_targeting(ad_set_id, targeting)
+            fields = {**kwargs, "targeting": merged}
+        return await self._post(f"/{ad_set_id}", _encode_ad_set_fields(fields))
 
     async def _merge_targeting(
         self, ad_set_id: str, delta: dict[str, Any]

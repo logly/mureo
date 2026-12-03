@@ -153,6 +153,24 @@ class TestMetaAdsToolDefinitions:
         assert "lifetime_budget" in props
         assert props["lifetime_budget"]["type"] == "integer"
 
+    def test_ad_sets_update_exposes_start_time_and_destination_type(self) -> None:
+        mod = _import_meta_ads_tools()
+        tool = next(t for t in mod.TOOLS if t.name == "meta_ads_ad_sets_update")
+        props = tool.inputSchema["properties"]
+        assert props["start_time"]["type"] == ["string", "integer"]
+        assert props["destination_type"]["type"] == "string"
+
+    def test_ad_sets_create_exposes_destination_type_and_schedule(self) -> None:
+        mod = _import_meta_ads_tools()
+        tool = next(t for t in mod.TOOLS if t.name == "meta_ads_ad_sets_create")
+        props = tool.inputSchema["properties"]
+        assert props["destination_type"]["type"] == "string"
+        assert "ON_AD" in props["destination_type"]["description"]
+        assert props["start_time"]["type"] == ["string", "integer"]
+        assert props["end_time"]["type"] == ["string", "integer"]
+        assert "lifetime_budget" not in props
+        assert set(tool.inputSchema["required"]) == {"campaign_id", "name"}
+
 
 # ---------------------------------------------------------------------------
 # Handler tests — helpers
@@ -686,6 +704,205 @@ class TestMetaAdsAdSetHandlers:
         assert kwargs["bid_amount"] == 500
         assert kwargs["bid_constraints"] == {"roas_average_floor": 15000}
         assert kwargs["promoted_object"] == {"pixel_id": "9"}
+
+    async def test_ad_sets_create_forwards_destination_type(self) -> None:
+        mod = _import_meta_ads_tools()
+        creds, client = _mock_meta_ads_context()
+        client.create_ad_set.return_value = {"id": "20"}
+
+        with (
+            patch(
+                "mureo.auth.load_meta_ads_credentials",
+                return_value=creds,
+            ),
+            patch("mureo.auth.create_meta_ads_client", return_value=client),
+        ):
+            await mod.handle_tool(
+                "meta_ads_ad_sets_create",
+                {
+                    "account_id": "act_123",
+                    "campaign_id": "456",
+                    "name": "AS",
+                    "optimization_goal": "LEAD_GENERATION",
+                    "destination_type": "ON_AD",
+                    "promoted_object": {"page_id": "111"},
+                },
+            )
+
+        kwargs = client.create_ad_set.await_args.kwargs
+        assert kwargs["destination_type"] == "ON_AD"
+        assert kwargs["promoted_object"] == {"page_id": "111"}
+
+    @pytest.mark.parametrize("start_time", ["2026-08-01T00:00:00+0900", 1785510000])
+    async def test_ad_sets_update_forwards_start_time(self, start_time: Any) -> None:
+        mod = _import_meta_ads_tools()
+        creds, client = _mock_meta_ads_context()
+        client.update_ad_set.return_value = {"success": True}
+
+        with (
+            patch(
+                "mureo.auth.load_meta_ads_credentials",
+                return_value=creds,
+            ),
+            patch("mureo.auth.create_meta_ads_client", return_value=client),
+        ):
+            await mod.handle_tool(
+                "meta_ads_ad_sets_update",
+                {"account_id": "act_123", "ad_set_id": "20", "start_time": start_time},
+            )
+
+        kwargs = client.update_ad_set.await_args.kwargs
+        assert kwargs["start_time"] == start_time
+
+    @pytest.mark.parametrize("bad_start_time", [0, "0", "", -1, True])
+    async def test_ad_sets_update_rejects_invalid_start_time(
+        self, bad_start_time: Any
+    ) -> None:
+        """start_time has no "0" convention (only end_time=0 means no end
+        date), so 0 and "0" are refused along with blank, negative and bool."""
+        mod = _import_meta_ads_tools()
+        creds, client = _mock_meta_ads_context()
+
+        with (
+            patch(
+                "mureo.auth.load_meta_ads_credentials",
+                return_value=creds,
+            ),
+            patch("mureo.auth.create_meta_ads_client", return_value=client),
+            pytest.raises(ValueError, match="start_time must be an ISO 8601"),
+        ):
+            await mod.handle_tool(
+                "meta_ads_ad_sets_update",
+                {
+                    "account_id": "act_123",
+                    "ad_set_id": "20",
+                    "start_time": bad_start_time,
+                },
+            )
+
+        client.update_ad_set.assert_not_awaited()
+
+    async def test_ad_sets_update_forwards_destination_type(self) -> None:
+        mod = _import_meta_ads_tools()
+        creds, client = _mock_meta_ads_context()
+        client.update_ad_set.return_value = {"success": True}
+
+        with (
+            patch(
+                "mureo.auth.load_meta_ads_credentials",
+                return_value=creds,
+            ),
+            patch("mureo.auth.create_meta_ads_client", return_value=client),
+        ):
+            await mod.handle_tool(
+                "meta_ads_ad_sets_update",
+                {
+                    "account_id": "act_123",
+                    "ad_set_id": "20",
+                    "destination_type": "ON_AD",
+                },
+            )
+
+        kwargs = client.update_ad_set.await_args.kwargs
+        assert kwargs["destination_type"] == "ON_AD"
+
+    @pytest.mark.parametrize(
+        "args,expected",
+        [
+            (
+                {"start_time": "2026-08-01T00:00:00+0900", "end_time": 1788188400},
+                {"start_time": "2026-08-01T00:00:00+0900", "end_time": 1788188400},
+            ),
+            ({"start_time": 1785510000}, {"start_time": 1785510000}),
+            # end_time keeps Meta's 0 = "no end date" value on create too,
+            # with "0" normalized to the integer.
+            ({"end_time": "0"}, {"end_time": 0}),
+            ({"end_time": 0}, {"end_time": 0}),
+        ],
+    )
+    async def test_ad_sets_create_forwards_schedule(
+        self, args: dict[str, Any], expected: dict[str, Any]
+    ) -> None:
+        mod = _import_meta_ads_tools()
+        creds, client = _mock_meta_ads_context()
+        client.create_ad_set.return_value = {"id": "20"}
+
+        with (
+            patch(
+                "mureo.auth.load_meta_ads_credentials",
+                return_value=creds,
+            ),
+            patch("mureo.auth.create_meta_ads_client", return_value=client),
+        ):
+            await mod.handle_tool(
+                "meta_ads_ad_sets_create",
+                {"account_id": "act_123", "campaign_id": "456", "name": "AS", **args},
+            )
+
+        kwargs = client.create_ad_set.await_args.kwargs
+        schedule = {k: v for k, v in kwargs.items() if k in ("start_time", "end_time")}
+        assert schedule == expected
+        assert all(type(schedule[k]) is type(expected[k]) for k in expected)
+
+    async def test_ad_sets_create_omits_schedule_when_absent(self) -> None:
+        mod = _import_meta_ads_tools()
+        creds, client = _mock_meta_ads_context()
+        client.create_ad_set.return_value = {"id": "20"}
+
+        with (
+            patch(
+                "mureo.auth.load_meta_ads_credentials",
+                return_value=creds,
+            ),
+            patch("mureo.auth.create_meta_ads_client", return_value=client),
+        ):
+            await mod.handle_tool(
+                "meta_ads_ad_sets_create",
+                {"account_id": "act_123", "campaign_id": "456", "name": "AS"},
+            )
+
+        kwargs = client.create_ad_set.await_args.kwargs
+        assert "start_time" not in kwargs
+        assert "end_time" not in kwargs
+
+    @pytest.mark.parametrize(
+        "field,bad",
+        [
+            ("start_time", 0),
+            ("start_time", "0"),
+            ("start_time", ""),
+            ("start_time", -1),
+            ("start_time", True),
+            ("end_time", -1),
+            ("end_time", True),
+            ("end_time", "  "),
+        ],
+    )
+    async def test_ad_sets_create_rejects_invalid_schedule(
+        self, field: str, bad: Any
+    ) -> None:
+        mod = _import_meta_ads_tools()
+        creds, client = _mock_meta_ads_context()
+
+        with (
+            patch(
+                "mureo.auth.load_meta_ads_credentials",
+                return_value=creds,
+            ),
+            patch("mureo.auth.create_meta_ads_client", return_value=client),
+            pytest.raises(ValueError, match=f"{field} must be an ISO 8601"),
+        ):
+            await mod.handle_tool(
+                "meta_ads_ad_sets_create",
+                {
+                    "account_id": "act_123",
+                    "campaign_id": "456",
+                    "name": "AS",
+                    field: bad,
+                },
+            )
+
+        client.create_ad_set.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
