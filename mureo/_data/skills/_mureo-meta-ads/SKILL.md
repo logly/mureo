@@ -179,8 +179,11 @@ metadata:
   ```
   Required: account_id, campaign_id, name, daily_budget (integer, in cents)
   Optional: billing_event (default: "IMPRESSIONS"), optimization_goal (default: "REACH"),
-            targeting (object), status (default: "PAUSED")
+            targeting (object), status (default: "PAUSED"), bid_amount, bid_strategy,
+            bid_constraints (object), promoted_object (object), destination_type,
+            start_time, end_time
   ```
+  `destination_type` is where the ads send people (`WEBSITE`, `APP`, `MESSENGER`, `ON_AD`, ...); omitted, Meta stores `UNDEFINED`, and only an `ON_AD` ad set can carry an Instant Form ad. `start_time` defaults to the creation time and cannot be moved once it has passed, so set a later start here; `end_time` `0` or omitted runs continuously.
   Optimization goals: `REACH`, `IMPRESSIONS`, `OFFSITE_CONVERSIONS`, `LINK_CLICKS`, `LANDING_PAGE_VIEWS`, `LEAD_GENERATION`, `VALUE`
 
   Since Marketing API v26.0, an ad set under a special-ad-category campaign (`HOUSING`, `EMPLOYMENT`, `CREDIT`, `FINANCIAL_PRODUCTS_SERVICES`) whose targeting is relaxable is rejected unless `targeting.targeting_automation.advantage_audience` is set to `1` or `0` — `targeting` is passed through as-is, so set it inside `targeting`.
@@ -188,8 +191,12 @@ metadata:
 - `update` -- Update ad set settings. **Requires user confirmation.**
   ```
   Required: account_id, ad_set_id
-  Optional: name, status, daily_budget (integer, in cents), targeting (object)
+  Optional: name, status, daily_budget (integer, in cents), lifetime_budget,
+            start_time, end_time, targeting (object), replace_targeting,
+            bid_strategy, bid_amount, bid_constraints (object), promoted_object (object),
+            destination_type
   ```
+  Meta only moves a `start_time` that is still in the future.
 
 - `pause` -- Pause an ad set. **Requires user confirmation.**
   ```
@@ -862,8 +869,12 @@ Step 3: Set up the campaign + ad set
   -> meta_ads_ad_sets_create {
        account_id, campaign_id, name, daily_budget,
        optimization_goal: "LEAD_GENERATION",
+       destination_type: "ON_AD",
+       promoted_object: { page_id: "<page_id>" },
        targeting: { ... }
      }
+  An ad set left without ON_AD rejects the Instant Form ad in Step 4;
+  meta_ads_ad_sets_update {ad_set_id, destination_type: "ON_AD"} fixes it.
 
 Step 4: Attach the creative to a new ad
   -> meta_ads_ads_create {account_id, ad_set_id, name, creative_id: "<creative_id>"}

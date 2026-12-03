@@ -333,6 +333,7 @@ mureo/
 │   ├── _handlers_google_ads_analysis.py   # Analysis handlers
 │   ├── tools_meta_ads.py                  # Meta Ads tool definitions (aggregator)
 │   ├── _tools_meta_ads_*.py               # Tool definition sub-modules
+│   ├── _meta_ads_params.py                # Parameter fragments shared by the campaign and ad set tool modules
 │   ├── _handlers_meta_ads.py              # Meta Ads base handlers
 │   ├── _meta_ads_client.py                # Meta Ads client / credential resolution
 │   ├── _handlers_meta_ads_extended.py     # Extended handlers

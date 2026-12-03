@@ -377,6 +377,60 @@ class TestAdSetsMixin:
         assert "effective_status" in client._AD_SET_FIELDS
         assert "issues_info" in client._AD_SET_FIELDS
 
+    def test_ad_set_fields_include_destination_type(self, client) -> None:
+        assert "destination_type" in client._AD_SET_FIELDS.split(",")
+
+    @pytest.mark.asyncio
+    async def test_create_ad_set_forwards_destination_type(self, client) -> None:
+        await client.create_ad_set("camp1", "AS", 3000, destination_type="WEBSITE")
+        data = client._post.call_args[0][1]
+        assert data["destination_type"] == "WEBSITE"
+
+    @pytest.mark.asyncio
+    async def test_create_ad_set_omits_destination_type_when_none(self, client) -> None:
+        await client.create_ad_set("camp1", "AS", 3000)
+        data = client._post.call_args[0][1]
+        assert "destination_type" not in data
+
+    @pytest.mark.asyncio
+    async def test_create_ad_set_forwards_schedule(self, client) -> None:
+        await client.create_ad_set(
+            "camp1",
+            "AS",
+            3000,
+            start_time="2026-08-01T00:00:00+0900",
+            end_time=1788188400,
+        )
+        data = client._post.call_args[0][1]
+        assert data["start_time"] == "2026-08-01T00:00:00+0900"
+        assert data["end_time"] == 1788188400
+
+    @pytest.mark.asyncio
+    async def test_create_ad_set_forwards_end_time_zero(self, client) -> None:
+        # 0 is Meta's "no end date" value, so it is sent rather than dropped.
+        await client.create_ad_set("camp1", "AS", 3000, end_time=0)
+        data = client._post.call_args[0][1]
+        assert data["end_time"] == 0
+
+    @pytest.mark.asyncio
+    async def test_create_ad_set_omits_schedule_when_none(self, client) -> None:
+        await client.create_ad_set("camp1", "AS", 3000)
+        data = client._post.call_args[0][1]
+        assert "start_time" not in data
+        assert "end_time" not in data
+
+    @pytest.mark.asyncio
+    async def test_update_ad_set_forwards_destination_type(self, client) -> None:
+        await client.update_ad_set("1", destination_type="ON_AD")
+        data = client._post.call_args[0][1]
+        assert data["destination_type"] == "ON_AD"
+
+    @pytest.mark.asyncio
+    async def test_update_ad_set_forwards_start_time(self, client) -> None:
+        await client.update_ad_set("1", start_time="2026-08-01T00:00:00+0900")
+        data = client._post.call_args[0][1]
+        assert data["start_time"] == "2026-08-01T00:00:00+0900"
+
 
 # ===========================================================================
 # Client-level page listing tests

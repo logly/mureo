@@ -5,7 +5,8 @@ Handler implementations are separated into _handlers_meta_ads.py / _handlers_met
 Dispatched from server.py.
 
 Tool definitions are split into category sub-modules:
-  _tools_meta_ads_campaigns.py   -- Campaigns, ad sets, ads
+  _tools_meta_ads_campaigns.py   -- Campaigns, ads (splices in the ad set tools)
+  _tools_meta_ads_ad_sets.py     -- Ad sets
   _tools_meta_ads_creatives.py   -- Creatives, images, videos
   _tools_meta_ads_audiences.py   -- Audiences, pixels
   _tools_meta_ads_insights.py    -- Insights, analysis
@@ -14,6 +15,7 @@ Tool definitions are split into category sub-modules:
   _tools_meta_ads_other.py       -- Split tests, automated rules, page posts, Instagram
   _tools_meta_ads_conversions.py -- Conversions (CAPI)
   _tools_meta_ads_placements.py  -- Ad-set publisher / placement exclusions
+  _meta_ads_params.py            -- Parameter fragments shared by the campaign and ad set modules
 """
 
 from __future__ import annotations

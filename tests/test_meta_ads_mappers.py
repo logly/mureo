@@ -202,6 +202,7 @@ class TestMapAdSet:
             "updated_time": "2024-06-01T00:00:00",
             "start_time": "2024-01-01T00:00:00",
             "end_time": "",
+            "destination_type": "ON_AD",
         }
 
         result = map_ad_set(raw, currency="USD")
@@ -211,12 +212,14 @@ class TestMapAdSet:
         assert result["daily_budget"] == 2000.0
         assert result["bid_amount"] == 50.0
         assert result["targeting"] == {"age_min": 25, "age_max": 55}
+        assert result["destination_type"] == "ON_AD"
 
     def test_empty_dict(self) -> None:
         result = map_ad_set({}, currency="USD")
 
         assert result["ad_set_id"] == ""
         assert result["daily_budget"] == 0.0
+        assert result["destination_type"] == ""
 
 
 # ---------------------------------------------------------------------------

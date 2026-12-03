@@ -134,6 +134,7 @@ def map_ad_set(raw: dict[str, Any], *, currency: str) -> dict[str, Any]:
         "lifetime_budget": _minor_units_to_amount(raw.get("lifetime_budget"), currency),
         "billing_event": raw.get("billing_event", ""),
         "optimization_goal": raw.get("optimization_goal", ""),
+        "destination_type": raw.get("destination_type", ""),
         "targeting": raw.get("targeting"),
         "bid_amount": _minor_units_to_amount(raw.get("bid_amount"), currency),
         "created_time": raw.get("created_time", ""),
