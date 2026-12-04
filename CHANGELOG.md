@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **`meta_ads_page_posts_boost` takes the post id `meta_ads_page_posts_list` returns** (#1071). The listing returns each post id in the Graph API's `<page_id>_<post_id>` form, and the boost joined the page id to it again, so the ad was created with `<page_id>_<page_id>_<post_id>` as its `object_story_id` and the platform refused it; under an ad-account allow-list the id was refused earlier as `post_id must be a numeric id.` `post_id` is now accepted bare or in the listed form, and a listed id whose page part is not the call's `page_id` is refused before any request. The rule is `own_post_id` in `mureo/meta_ads/_page_posts.py`, used by both `boost_post` and the `post_id` format check in `mureo/meta_ads/id_binding.py`. See "Meta Ads" in `docs/mcp-server.md`.
+
 ## [0.51.0] - 2026-12-04
 
 ### Added
