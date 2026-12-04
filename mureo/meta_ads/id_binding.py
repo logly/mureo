@@ -50,6 +50,7 @@ from mureo.core.account_scope import (
     normalize_meta_account_id,
 )
 from mureo.core.auth_failure import PlatformAuthError
+from mureo.meta_ads._page_posts import own_post_id
 
 if TYPE_CHECKING:
     from mureo.meta_ads.client import MetaAdsApiClient
@@ -145,7 +146,9 @@ UNCHECKED_ID_ARGUMENTS: Mapping[str, str] = {
 #: path (``/{page_id}/leadgen_forms``, ``/{video_id}/thumbnails``), so the
 #: value must be a digit-only id that cannot alter the path. ``post_id`` and
 #: ``media_id`` are digit-only too: the client joins them to the page or
-#: Instagram account id itself (``<owner>_<id>``).
+#: Instagram account id itself (``<owner>_<id>``). A ``post_id`` may also come
+#: in the ``<page_id>_<post_id>`` form the page's post listing returns, for the
+#: call's own ``page_id``; then its post part is checked (#1071).
 FORMAT_CHECKED_ID_ARGUMENTS: frozenset[str] = frozenset(
     {
         "page_id",
@@ -205,6 +208,11 @@ def _check_formats(arguments: Mapping[str, Any]) -> None:
         value = arguments.get(name)
         if _is_empty(value):
             continue
+        if name == "post_id" and isinstance(value, str):
+            try:
+                value = own_post_id(str(arguments.get("page_id")), value)
+            except ValueError as exc:
+                raise IdBindingRefused(str(exc)) from None
         items = (
             value if name in _LIST_ID_ARGUMENTS and isinstance(value, list) else [value]
         )

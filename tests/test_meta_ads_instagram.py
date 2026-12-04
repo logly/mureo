@@ -161,6 +161,25 @@ class TestBoostPost:
         assert "111_222" in data["name"]
 
     @pytest.mark.asyncio
+    async def test_boost_post_accepts_listed_post_id(
+        self, client: PagePostsMixin
+    ) -> None:
+        """The ``<page_id>_<post_id>`` id from the page's post listing works as is."""
+        await client.boost_post(page_id="111", post_id="111_222", ad_set_id="456")
+
+        data = client._post.call_args[0][1]
+        assert json.loads(data["creative"])["object_story_id"] == "111_222"
+        assert data["name"] == "Boost: 111_222"
+
+    @pytest.mark.asyncio
+    async def test_boost_post_refuses_post_of_another_page(
+        self, client: PagePostsMixin
+    ) -> None:
+        with pytest.raises(ValueError, match="post_id '999_222'"):
+            await client.boost_post(page_id="111", post_id="999_222", ad_set_id="456")
+        client._post.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_boost_post_api_error(self, client: PagePostsMixin) -> None:
         """Raises RuntimeError on API errors."""
         client._post = AsyncMock(side_effect=RuntimeError("Meta API request failed"))

@@ -653,6 +653,30 @@ async def test_list_given_to_single_value_argument_refused(name: str) -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.asyncio
+class TestListedPagePostId:
+    """``post_id`` may be the ``<page_id>_<post_id>`` id the post listing returns."""
+
+    async def test_listed_id_of_the_page_accepted_without_request(self) -> None:
+        client, calls = _client({})
+        await _verify(client, {"page_id": "111", "post_id": "111_222"})
+        assert calls == []
+
+    async def test_listed_id_of_another_page_refused(self) -> None:
+        client, calls = _client({})
+        with pytest.raises(IdBindingRefused, match="post_id '999_222'") as excinfo:
+            await _verify(client, {"page_id": "111", "post_id": "999_222"})
+        assert excinfo.value.__cause__ is None
+        assert calls == []
+
+    async def test_malformed_post_part_refused(self) -> None:
+        client, calls = _client({})
+        with pytest.raises(IdBindingRefused, match="post_id must be a numeric id"):
+            await _verify(client, {"page_id": "111", "post_id": "111_2/x"})
+        assert calls == []
+
+
+@pytest.mark.unit
 def test_list_valued_format_arguments_match_the_schemas() -> None:
     arrays = {
         prop

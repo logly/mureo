@@ -473,7 +473,9 @@ TOOLS: list[Tool] = [
                     "type": "string",
                     "description": (
                         "Post ID as returned by "
-                        "meta_ads_page_posts_list. Post must be public "
+                        "meta_ads_page_posts_list (<page_id>_<post_id>), "
+                        "or the bare post id. The page part must be "
+                        "page_id. Post must be public "
                         "and compatible with Ads eligibility policies."
                     ),
                 },
