@@ -227,11 +227,23 @@ metadata:
   Optional: status (default: "PAUSED")
   ```
 
-- `update` -- Update ad name or status. **Requires user confirmation.**
+- `update` -- Update ad name, status or URL parameters. **Requires user confirmation.**
   ```
   Required: account_id, ad_id
-  Optional: name, status ("ACTIVE" | "PAUSED")
+  Optional: name, status ("ACTIVE" | "PAUSED"), url_tags ("" removes them)
   ```
+  An existing creative's `url_tags` cannot be edited, so `url_tags` moves
+  the ad onto a copy of its creative; the ad ends up on a new creative id.
+  The copy carries the post (image, text and call to action), the
+  Instagram account, and the creative-enhancement and multi-advertiser
+  settings; other creative-level settings (for example ad labels) are not
+  carried. If the swap request fails and the ad cannot be confirmed on
+  its original creative, the copy is kept and the error is raised -- check
+  the ad with `ads get` before retrying. The result reports `url_tags`,
+  `previous_url_tags`, `creative_id` and `previous_creative_id` -- pass
+  `previous_url_tags` back to reverse. Creatives with no reusable Page post, asset-feed
+  creatives and catalog creatives are refused: create a new creative with
+  `url_tags` and a replacement ad instead.
 
 - `pause` -- Pause an ad. **Requires user confirmation.**
   ```
@@ -451,7 +463,8 @@ different one.
   Image mode: image_hash OR image_url (exactly one)
   Video mode: video_id + (video_thumbnail_image_hash OR video_thumbnail_image_url)
               + call_to_action (required in this mode)
-  Optional: message, headline, description, call_to_action (image mode)
+  Optional: message, headline, description, call_to_action (image mode),
+            url_tags
   ```
   Video and image parameters are mutually exclusive. Meta requires a
   thumbnail on every video creative, and the video must be fully
@@ -474,12 +487,22 @@ different one.
 - `create_carousel` -- Create a carousel creative (2-10 cards). **Requires user confirmation.**
   ```
   Required: account_id, page_id, cards (array), link
+  Optional: name, url_tags
   ```
 
 - `create_collection` -- Create a collection creative. **Requires user confirmation.**
   ```
   Required: account_id, page_id, product_ids (array), link
+  Optional: cover_image_hash OR cover_video_id, name, url_tags
   ```
+
+Every creative-create tool (`create`, `create_lead`, `create_dynamic`,
+`create_carousel`, `create_collection`) takes an optional `url_tags`: the
+URL parameters Meta appends to the destination link at delivery time
+(the "URL parameters" field in Ads Manager), e.g.
+`utm_source=meta&utm_content=video_a`, without a leading `?`. They are
+fixed when the creative is created; to change them on a running ad use
+`ads update` with `url_tags`.
 
 ### images
 
@@ -688,6 +711,8 @@ mureo does not implement yet.
    pre-flight from `../_mureo-shared/SKILL.md` first: the destination link
    lives on the creative (`object_story_spec` link, plus `url_tags`), so a
    copy-pasted creative carries the source campaign's tracking with it.
+   Set the tracking parameters with `url_tags` on `creatives_create`, or
+   change them on an existing ad with `ads_update` `url_tags`.
 
 ### split_tests
 

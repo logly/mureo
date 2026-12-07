@@ -18,6 +18,7 @@ from mureo.mcp._meta_ads_params import (
     _ACCOUNT_ID_PARAM,
     _BID_STRATEGY_PARAM,
     _LIMIT_PARAM,
+    _URL_TAGS_DESCRIPTION,
 )
 from mureo.mcp._tools_meta_ads_ad_sets import TOOLS as _TOOLS_AD_SETS
 
@@ -352,14 +353,26 @@ _TOOLS_ADS: list[Tool] = [
     Tool(
         name="meta_ads_ads_update",
         description=(
-            "Updates fields on an existing ad. Partial update. Returns the "
-            "updated ad. Mutating — not automatically reversible; record "
+            "Updates fields on an existing ad. Partial update. Returns "
+            "Meta's success flag. Mutating — not automatically reversible; record "
             "before-state with mureo_state_action_log_append if you may "
-            "need to roll back. The ad's "
-            "creative cannot be swapped via this call — creative changes "
-            "require creating a replacement ad with a new creative_id and "
-            "pausing the old one. For status-only transitions use "
-            "meta_ads_ads_pause / meta_ads_ads_enable."
+            "need to roll back. The ad's creative content cannot be "
+            "swapped via this call — creative changes require creating a "
+            "replacement ad with a new creative_id and pausing the old one. "
+            "The exception is url_tags: an existing creative's URL "
+            "parameters cannot be edited in place, so url_tags attaches a "
+            "copy of the ad's creative and the ad ends up on a new creative "
+            "id. The copy carries the post (image, text and call to "
+            "action), the Instagram account, and the creative-enhancement "
+            "and multi-advertiser settings; other creative-level settings "
+            "(for example ad labels) are not carried. The result then also "
+            "reports url_tags, "
+            "previous_url_tags, creative_id and previous_creative_id; pass "
+            "previous_url_tags back to reverse. Refused for creatives that "
+            "cannot be copied this way (no reusable Page post, asset-feed "
+            "creatives, catalog creatives) — create a new creative with "
+            "url_tags and a replacement ad instead. For status-only "
+            "transitions use meta_ads_ads_pause / meta_ads_ads_enable."
         ),
         inputSchema={
             "type": "object",
@@ -379,6 +392,13 @@ _TOOLS_ADS: list[Tool] = [
                     "description": (
                         "New ad status. Prefer meta_ads_ads_pause / "
                         "meta_ads_ads_enable for ACTIVE ↔ PAUSED."
+                    ),
+                },
+                "url_tags": {
+                    "type": "string",
+                    "description": (
+                        "New URL parameters for the ad; an empty string "
+                        "removes them. " + _URL_TAGS_DESCRIPTION
                     ),
                 },
             },

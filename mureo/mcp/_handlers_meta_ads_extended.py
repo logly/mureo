@@ -208,6 +208,7 @@ async def handle_creatives_create(args: dict[str, Any]) -> list[TextContent]:
         "headline",
         "description",
         "call_to_action",
+        "url_tags",
     ):
         val = _opt(args, key)
         if val is not None:
@@ -236,6 +237,7 @@ async def handle_creatives_create_lead(args: dict[str, Any]) -> list[TextContent
         "headline",
         "description",
         "call_to_action",
+        "url_tags",
     ):
         val = _opt(args, key)
         if val is not None:
@@ -259,7 +261,7 @@ async def handle_creatives_create_dynamic(
         "titles": _require(args, "titles"),
         "link_url": _require(args, "link_url"),
     }
-    for key in ("descriptions", "call_to_actions"):
+    for key in ("descriptions", "call_to_actions", "url_tags"):
         val = _opt(args, key)
         if val is not None:
             kwargs[key] = val
