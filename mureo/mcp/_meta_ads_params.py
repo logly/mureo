@@ -17,6 +17,18 @@ _ACCOUNT_ID_PARAM = {
     ),
 }
 
+# URL parameters on a creative (#1085). Meta stores them on the creative and
+# appends them to the destination link when the ad is delivered.
+_URL_TAGS_DESCRIPTION = (
+    "URL parameters (query string) Meta appends to the destination URL at "
+    "delivery time; shown as 'URL parameters' in Ads Manager. Format "
+    "key=value pairs joined by '&', without a leading '?' (e.g. "
+    "'utm_source=meta&utm_medium=paid&utm_content=video_a'). A leading '?' "
+    "or '&' is dropped; spaces, '#' and full URLs are rejected."
+)
+
+_URL_TAGS_PARAM = {"type": "string", "description": _URL_TAGS_DESCRIPTION}
+
 _LIMIT_PARAM = {
     "type": "integer",
     "minimum": 1,

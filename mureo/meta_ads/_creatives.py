@@ -26,6 +26,7 @@ from mureo._image_validation import (
 )
 from mureo.core.tool_failure import exception_text
 from mureo.core.url_guard import UnsafeUrlError, validate_public_url
+from mureo.meta_ads._url_tags import normalize_url_tags, with_url_tags
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,14 @@ _CREATIVE_FIELDS = (
     "id,name,status,title,body,image_url,image_hash,"
     "thumbnail_url,object_story_spec,url_tags"
 )
+
+
+def _creative_payload(
+    object_story_spec: dict[str, Any], name: str | None = None
+) -> dict[str, Any]:
+    """The ``/adcreatives`` form fields every story-spec creative shares."""
+    payload: dict[str, Any] = {"name": name} if name else {}
+    return {**payload, "object_story_spec": json.dumps(object_story_spec)}
 
 
 def _validate_video_creative_mode(
@@ -210,6 +219,7 @@ class CreativesMixin:
         headline: str | None = None,
         description: str | None = None,
         call_to_action: str | None = None,
+        url_tags: str | None = None,
     ) -> dict[str, Any]:
         """Create a single-image or single-video AdCreative.
 
@@ -256,6 +266,8 @@ class CreativesMixin:
             call_to_action: CTA button type (LEARN_MORE, SIGN_UP, etc.).
                 Optional in image mode; **required** in video mode,
                 where it also carries the destination link.
+            url_tags: URL parameters Meta appends to the destination link
+                at delivery time (e.g. ``utm_source=meta``). Optional.
 
         Returns:
             Created AdCreative information.
@@ -266,6 +278,7 @@ class CreativesMixin:
                 ``call_to_action``; both thumbnail forms supplied; or a
                 thumbnail supplied without ``video_id``.
         """
+        url_tags = normalize_url_tags(url_tags)  # fail before any auto-upload
         _validate_video_creative_mode(
             video_id=video_id,
             image_url=image_url,
@@ -292,13 +305,8 @@ class CreativesMixin:
                 "page_id": page_id,
                 "video_data": video_data,
             }
-            video_creative_data: dict[str, Any] = {
-                "name": name,
-                "object_story_spec": json.dumps(video_story_spec),
-            }
-            return await self._post(
-                f"/{self._ad_account_id}/adcreatives", video_creative_data
-            )
+            data = with_url_tags(_creative_payload(video_story_spec, name), url_tags)
+            return await self._post(f"/{self._ad_account_id}/adcreatives", data)
 
         link_data: dict[str, Any] = {
             "link": link_url,
@@ -331,12 +339,7 @@ class CreativesMixin:
             "page_id": page_id,
             "link_data": link_data,
         }
-
-        data: dict[str, Any] = {
-            "name": name,
-            "object_story_spec": json.dumps(object_story_spec),
-        }
-
+        data = with_url_tags(_creative_payload(object_story_spec, name), url_tags)
         return await self._post(f"/{self._ad_account_id}/adcreatives", data)
 
     async def create_lead_ad_creative(
@@ -353,6 +356,7 @@ class CreativesMixin:
         headline: str | None = None,
         description: str | None = None,
         call_to_action: str = "SIGN_UP",
+        url_tags: str | None = None,
     ) -> dict[str, Any]:
         """Create an AdCreative wired to a Meta Instant Form (Lead Ad).
 
@@ -401,6 +405,8 @@ class CreativesMixin:
                 ``SHOP_NOW`` (valid for normal link creatives) is
                 explicitly **not** allowed on Lead Ads — Meta rejects
                 it with a 400.
+            url_tags: URL parameters Meta appends to the destination link
+                at delivery time (e.g. ``utm_source=meta``). Optional.
 
         Returns:
             Created AdCreative info dict (id, ...).
@@ -410,6 +416,7 @@ class CreativesMixin:
                 Supply ``image_hash`` directly for the video
                 thumbnail instead.
         """
+        url_tags = normalize_url_tags(url_tags)  # fail before any auto-upload
         if video_id and image_url:
             raise ValueError(
                 "video_id and image_url cannot be combined — supply "
@@ -444,10 +451,7 @@ class CreativesMixin:
                 "page_id": page_id,
                 "video_data": video_data,
             }
-            data: dict[str, Any] = {
-                "name": name,
-                "object_story_spec": json.dumps(object_story_spec),
-            }
+            data = with_url_tags(_creative_payload(object_story_spec, name), url_tags)
             return await self._post(f"/{self._ad_account_id}/adcreatives", data)
 
         link_data: dict[str, Any] = {
@@ -480,12 +484,7 @@ class CreativesMixin:
             "page_id": page_id,
             "link_data": link_data,
         }
-
-        data = {
-            "name": name,
-            "object_story_spec": json.dumps(object_story_spec),
-        }
-
+        data = with_url_tags(_creative_payload(object_story_spec, name), url_tags)
         return await self._post(f"/{self._ad_account_id}/adcreatives", data)
 
     async def upload_ad_image(
@@ -634,6 +633,7 @@ class CreativesMixin:
         *,
         descriptions: list[str] | None = None,
         call_to_actions: list[str] | None = None,
+        url_tags: str | None = None,
     ) -> dict[str, Any]:
         """Create a dynamic creative AdCreative
 
@@ -648,6 +648,7 @@ class CreativesMixin:
             link_url: Destination link URL
             descriptions: List of descriptions (optional)
             call_to_actions: List of CTA types (optional)
+            url_tags: URL parameters appended to the link at delivery (optional)
 
         Returns:
             Created AdCreative information.
@@ -671,13 +672,10 @@ class CreativesMixin:
         if call_to_actions:
             asset_feed_spec["call_to_action_types"] = call_to_actions
 
-        data: dict[str, Any] = {
-            "name": name,
-            "object_story_spec": json.dumps(object_story_spec),
-            "asset_feed_spec": json.dumps(asset_feed_spec),
-        }
-
-        return await self._post(f"/{self._ad_account_id}/adcreatives", data)
+        story = _creative_payload(object_story_spec, name)
+        data = {**story, "asset_feed_spec": json.dumps(asset_feed_spec)}
+        payload = with_url_tags(data, url_tags)
+        return await self._post(f"/{self._ad_account_id}/adcreatives", payload)
 
     # ------------------------------------------------------------------
     # Carousel creative
@@ -689,6 +687,8 @@ class CreativesMixin:
         cards: list[dict[str, Any]],
         link: str,
         name: str | None = None,
+        *,
+        url_tags: str | None = None,
     ) -> dict[str, Any]:
         """Create a carousel creative
 
@@ -698,6 +698,7 @@ class CreativesMixin:
                    2-10 required
             link: Main link URL
             name: Creative name (optional)
+            url_tags: URL parameters appended to the link at delivery (optional)
 
         Returns:
             Created AdCreative information.
@@ -733,13 +734,8 @@ class CreativesMixin:
             },
         }
 
-        creative_data: dict[str, Any] = {
-            "object_story_spec": json.dumps(object_story_spec),
-        }
-        if name:
-            creative_data["name"] = name
-
-        return await self._post(f"/{self._ad_account_id}/adcreatives", creative_data)
+        data = with_url_tags(_creative_payload(object_story_spec, name), url_tags)
+        return await self._post(f"/{self._ad_account_id}/adcreatives", data)
 
     # ------------------------------------------------------------------
     # Collection creative
@@ -753,6 +749,8 @@ class CreativesMixin:
         cover_image_hash: str | None = None,
         cover_video_id: str | None = None,
         name: str | None = None,
+        *,
+        url_tags: str | None = None,
     ) -> dict[str, Any]:
         """Create a collection creative
 
@@ -763,6 +761,7 @@ class CreativesMixin:
             cover_image_hash: Cover image hash (mutually exclusive with cover_video_id)
             cover_video_id: Cover video ID (mutually exclusive with cover_image_hash)
             name: Creative name (optional)
+            url_tags: URL parameters appended to the link at delivery (optional)
 
         Returns:
             Created AdCreative information.
@@ -787,10 +786,5 @@ class CreativesMixin:
             "template_data": template_data,
         }
 
-        collection_data: dict[str, Any] = {
-            "object_story_spec": json.dumps(object_story_spec),
-        }
-        if name:
-            collection_data["name"] = name
-
-        return await self._post(f"/{self._ad_account_id}/adcreatives", collection_data)
+        data = with_url_tags(_creative_payload(object_story_spec, name), url_tags)
+        return await self._post(f"/{self._ad_account_id}/adcreatives", data)

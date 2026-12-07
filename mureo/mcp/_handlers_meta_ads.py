@@ -328,6 +328,10 @@ async def handle_ads_update(args: dict[str, Any]) -> list[TextContent]:
         val = _opt(args, key)
         if val is not None:
             update_kwargs[key] = val
+    # "" is forwarded: it removes the ad's URL parameters.
+    url_tags = _opt(args, "url_tags")
+    if url_tags is not None:
+        update_kwargs["url_tags"] = url_tags
     result = await client.update_ad(ad_id, **update_kwargs)
     return _json_result(result)
 

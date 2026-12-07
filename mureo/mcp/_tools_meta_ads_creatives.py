@@ -11,17 +11,9 @@ from __future__ import annotations
 
 from mcp.types import Tool
 
-# Reusable parameter fragments.
-_ACCOUNT_ID_PARAM = {
-    "type": "string",
-    "description": (
-        "Meta Ads account ID in the format 'act_XXXXXXXXXX' (e.g. "
-        "'act_1234567890'). Optional — falls back to META_ADS_ACCOUNT_ID "
-        "from the configured credentials. The leading 'act_' prefix is "
-        "required."
-    ),
-}
+from mureo.mcp._meta_ads_params import _ACCOUNT_ID_PARAM, _URL_TAGS_PARAM
 
+# Reusable parameter fragments.
 _PAGE_ID_PARAM = {
     "type": "string",
     "description": (
@@ -217,6 +209,7 @@ TOOLS: list[Tool] = [
                         "only the button label."
                     ),
                 },
+                "url_tags": _URL_TAGS_PARAM,
             },
             "required": ["name", "page_id", "link_url"],
             "additionalProperties": False,
@@ -342,6 +335,7 @@ TOOLS: list[Tool] = [
                         "that matches the form's purpose."
                     ),
                 },
+                "url_tags": _URL_TAGS_PARAM,
             },
             "required": ["name", "page_id", "form_id", "link_url"],
             "additionalProperties": False,
@@ -431,6 +425,7 @@ TOOLS: list[Tool] = [
                         "(LEARN_MORE / SIGN_UP / SHOP_NOW / etc.)."
                     ),
                 },
+                "url_tags": _URL_TAGS_PARAM,
             },
             # account_id is optional: it falls back to META_ADS_ACCOUNT_ID from
             # the configured credentials (see _ACCOUNT_ID_PARAM / _get_client).
@@ -557,6 +552,7 @@ TOOLS: list[Tool] = [
                     "type": "string",
                     "description": ("Creative name shown in Ads Manager. Optional."),
                 },
+                "url_tags": _URL_TAGS_PARAM,
             },
             "required": ["page_id", "cards", "link"],
             "additionalProperties": False,
@@ -614,6 +610,7 @@ TOOLS: list[Tool] = [
                     "type": "string",
                     "description": ("Creative name shown in Ads Manager. Optional."),
                 },
+                "url_tags": _URL_TAGS_PARAM,
             },
             "required": ["page_id", "product_ids", "link"],
             "additionalProperties": False,
