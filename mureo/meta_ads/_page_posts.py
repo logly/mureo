@@ -60,11 +60,14 @@ def own_post_id(page_id: str, post_id: str) -> str:
     A page's ``/posts`` listing returns each post id in the compound form, so
     ``meta_ads_page_posts_list`` hands that form out (#1071). Raises
     ``ValueError`` when the compound id names a page other than ``page_id``.
+    Both ids are compared as text, so an id given as a number reads the same
+    as its string form.
     """
+    post_id = str(post_id)
     page, sep, own = post_id.partition("_")
     if not sep:
         return post_id
-    if page != page_id:
+    if page != str(page_id):
         raise ValueError(
             f"post_id {post_id!r} is a post of page {page!r}, not of "
             f"page_id {page_id!r}."

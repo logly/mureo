@@ -172,6 +172,16 @@ class TestBoostPost:
         assert data["name"] == "Boost: 111_222"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("post_id", [222, "111_222"])
+    async def test_boost_post_reads_numeric_ids_as_text(
+        self, client: PagePostsMixin, post_id: object
+    ) -> None:
+        await client.boost_post(page_id=111, post_id=post_id, ad_set_id="456")
+
+        data = client._post.call_args[0][1]
+        assert json.loads(data["creative"])["object_story_id"] == "111_222"
+
+    @pytest.mark.asyncio
     async def test_boost_post_refuses_post_of_another_page(
         self, client: PagePostsMixin
     ) -> None:

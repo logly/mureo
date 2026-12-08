@@ -669,6 +669,12 @@ class TestListedPagePostId:
         assert excinfo.value.__cause__ is None
         assert calls == []
 
+    async def test_listed_id_without_a_page_id_refused(self) -> None:
+        client, calls = _client({})
+        with pytest.raises(IdBindingRefused, match="post_id must be a numeric id"):
+            await _verify(client, {"post_id": "111_222"})
+        assert calls == []
+
     async def test_malformed_post_part_refused(self) -> None:
         client, calls = _client({})
         with pytest.raises(IdBindingRefused, match="post_id must be a numeric id"):

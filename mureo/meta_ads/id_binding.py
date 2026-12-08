@@ -208,9 +208,10 @@ def _check_formats(arguments: Mapping[str, Any]) -> None:
         value = arguments.get(name)
         if _is_empty(value):
             continue
-        if name == "post_id" and isinstance(value, str):
+        page_id = arguments.get("page_id")
+        if name == "post_id" and isinstance(value, str) and not _is_empty(page_id):
             try:
-                value = own_post_id(str(arguments.get("page_id")), value)
+                value = own_post_id(str(page_id), value)
             except ValueError as exc:
                 raise IdBindingRefused(str(exc)) from None
         items = (
