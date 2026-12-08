@@ -7,7 +7,12 @@ the ops-history parameters it would attach, and whether dispatch would turn
 it away as malformed. All three answers come from what the dispatcher itself
 uses (:func:`mureo.mcp.server.handle_call_tool`), called in dispatch order;
 the parity tests in ``tests/test_tool_checks.py`` pin that the answers and
-messages stay equal:
+messages stay equal. The server's own tables are read through
+:mod:`mureo.mcp._server_slots`, not by importing the server: a provider
+module may import this one at module level, and discovery loads providers
+while the server is being imported (#1064). So each check raises
+``RuntimeError`` until ``mureo.mcp.server`` has been imported, which is
+always the case inside a tool call:
 
 * :func:`writes_to_platform` — the journal's family label and the
   dispatcher's own mutating classification.
@@ -25,7 +30,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 from mureo.core.strategy_reminder import is_mutating_builtin_tool
-from mureo.mcp import server as _server
+from mureo.mcp import _server_slots
 from mureo.mcp._journal_hook import (
     PLUGIN_FAMILY,
     UNKNOWN_FAMILY,
@@ -74,6 +79,7 @@ def writes_to_platform(name: str) -> bool:
     Raises:
         ValueError: ``name`` is not a tool this server dispatches, so a typo
             is never reported as safe.
+        RuntimeError: ``mureo.mcp.server`` has not been imported.
     """
     family = _known_family(name)
     if family == PLUGIN_FAMILY:
@@ -103,9 +109,11 @@ def in_ops_history_scope(name: str) -> bool:
 
     Raises:
         ValueError: ``name`` is not a tool this server dispatches.
+        RuntimeError: ``mureo.mcp.server`` has not been imported.
     """
     _known_family(name)
-    return name in _server._OPS_TOOLS
+    _, ops_tools, _ = _server_slots.require_call_checks()()
+    return name in ops_tools
 
 
 def check_tool_call(name: str, arguments: Mapping[str, Any]) -> None:
@@ -127,18 +135,19 @@ def check_tool_call(name: str, arguments: Mapping[str, Any]) -> None:
             dispatch raises.
         ToolSchemaUnusableError: the tool's ``inputSchema`` cannot check the
             call. Not a caller error, so it is not turned into ValueError.
+        RuntimeError: ``mureo.mcp.server`` has not been imported.
     """
     _known_family(name)
-    reason, handler_args = split_call_reason(
-        name, dict(arguments), _server._REASON_TOOLS
-    )
-    ops, handler_args = split_ops_params(name, handler_args, _server._OPS_TOOLS)
-    # The injected-parameter sets and the schema check live on the server
-    # module, which is frozen in size, so they are read from there rather than
-    # re-exported.
-    _server._validate_tool_input(name, dict(arguments))
+    # The injected-parameter sets and the schema check are the server's own
+    # objects, published through the slot rather than imported, so this module
+    # never imports the server (#1064) and a patched or reloaded server is
+    # what gets checked against.
+    reason_tools, ops_tools, validate_tool_input = _server_slots.require_call_checks()()
+    reason, handler_args = split_call_reason(name, dict(arguments), reason_tools)
+    ops, handler_args = split_ops_params(name, handler_args, ops_tools)
+    validate_tool_input(name, dict(arguments))
     check_settings_call(name, handler_args)
-    if name in _server._OPS_TOOLS:
+    if name in ops_tools:
         check_ops_call(name, reason, ops, handler_args)
 
 

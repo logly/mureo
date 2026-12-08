@@ -117,7 +117,8 @@ mureo/
 │   └── provider.py      # ChatGPTAdsProvider, registration (with its change feed), disable gate, platform delivery model
 ├── mcp/                 # MCP server (Google/Meta/Search Console + Rollback/Analysis + Analytics registry, Creative Studio, Learning, mureo Context)
 │   ├── server.py                          # MCP Server entry point (stdio-based)
-│   ├── tool_checks.py                     # writes_to_platform / in_ops_history_scope / check_tool_call: dispatch's own classification, ops-history scope and caller-error checks, for a stored call (#983, #984)
+│   ├── __init__.py                        # Lazy (PEP 562): importing the package or a submodule does not load the server (#1064)
+│   ├── tool_checks.py                     # writes_to_platform / in_ops_history_scope / check_tool_call: dispatch's own classification, ops-history scope and caller-error checks, for a stored call (#983, #984); RuntimeError until the server is loaded (#1064)
 │   ├── _helpers.py                        # Shared handler utilities
 │   ├── journal.py                         # Append-only JOURNAL.jsonl of every tool call + outcome (#758)
 │   ├── journal_chain.py                   # The append itself (#758 phase 6): rotation, the `prev`/`h`
@@ -128,7 +129,7 @@ mureo/
 │   ├── server_instructions.py             # Assembles the MCP server's `instructions` sections in order; never imports server
 │   ├── serving_providers.py               # Plugins serving a built-in platform under their own tool prefix: the Platform tool families
 │   │                                      #   block, the built-in refusal and the pointer on the built-in no-credentials messages
-│   ├── _server_slots.py                   # Family view / dispatcher / policy evaluator slots, below server; server publishes them at load for the journal, auto-evaluation and rollback hooks (#879)
+│   ├── _server_slots.py                   # Family view / dispatcher / policy evaluator / call checks slots, below server; server publishes them at load for the journal, auto-evaluation and rollback hooks and tool_checks (#879, #1064)
 │   ├── tools_google_ads.py                # Google Ads tool definitions (aggregator)
 │   ├── _tools_google_ads_*.py             # Tool definition sub-modules
 │   ├── _handlers_google_ads.py            # Google Ads base handlers

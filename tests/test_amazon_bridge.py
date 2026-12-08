@@ -1086,13 +1086,15 @@ class TestFailureEnvelopeNormalization:
 def test_importing_the_bridge_first_does_not_break_plugin_discovery() -> None:
     """Regression: the bridge must not import ``mureo.mcp`` at module level.
 
-    ``mureo.mcp.__init__`` imports the server, which builds its plugin tool
-    list AT IMPORT TIME by reaching this bridge through
-    ``mureo.amazon_ads.provider``. Any module-level ``mureo.mcp.*`` import here
-    re-enters a partially-initialized bridge, and the failure is quiet: plugin
-    discovery degrades to a warning and mureo starts with ZERO plugin tools —
-    including every Amazon tool. Run in a subprocess so the import order is the
-    real one rather than whatever the test session already cached.
+    The server builds its plugin tool list AT IMPORT TIME by reaching this
+    bridge through ``mureo.amazon_ads.provider``. A module-level import of the
+    server here (or, before #1064, of any ``mureo.mcp.*`` module, whose package
+    ``__init__`` imported the server) re-enters a partially-initialized
+    bridge, and the failure is quiet: plugin discovery degrades to a warning
+    and mureo starts with ZERO plugin tools — including every Amazon tool. The
+    bridge sits below ``mureo.mcp`` and imports none of it
+    (``tests/test_import_graph.py``). Run in a subprocess so the import order
+    is the real one rather than whatever the test session already cached.
     """
     import subprocess
     import sys

@@ -68,8 +68,8 @@ def _load_plugin_reversals() -> None:
     ``not_supported`` here while the same entry is executable over MCP.
     """
     # Startup cost (~300 ms CPU): this module is imported by every ``mureo``
-    # command (``cli/main.py``), so the MCP server, like the journal readers
-    # in ``journal_cmd``, is loaded only when a rollback command runs (#486).
+    # command (``cli/main.py``), so the MCP server is loaded only when a
+    # rollback command runs (#486).
     import mureo.mcp.server  # noqa: F401, PLC0415 — startup cost (#486)
 
 

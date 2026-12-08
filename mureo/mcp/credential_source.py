@@ -1,8 +1,10 @@
 """Per-call credential source: moved to :mod:`mureo.core.credential_source` (#863).
 
 This path re-exports the same objects (one ``ContextVar``, identical classes
-and functions), so existing imports keep working. Unlike the new path, it
-imports the MCP server: new code should import ``mureo.core.credential_source``.
+and functions), so existing imports keep working. Importing it no longer
+imports the MCP server (#1064), but new code should still import
+``mureo.core.credential_source``: the core layer is where the ABI lives, and
+modules below ``mureo.mcp`` cannot import this path.
 """
 
 from __future__ import annotations

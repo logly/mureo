@@ -4,8 +4,9 @@ Every Google Ads tool funnels through :func:`_get_client`, which runs the
 shared opener :func:`mureo.client_factory.open_google_ads_client` (an
 active credential source, BYOD mode, or the credentials file; workspace
 scoping; the shared rate limiter) off the event loop (#875). Split out of
-:mod:`mureo.mcp._handlers_google_ads`, which re-exports these names so the
-sibling handler modules keep importing them from there.
+:mod:`mureo.mcp._handlers_google_ads`, which re-exports these names for its
+existing callers; the split handler modules import them from here, because
+the base module imports those modules at its end.
 """
 
 from __future__ import annotations

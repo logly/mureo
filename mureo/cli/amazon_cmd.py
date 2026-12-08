@@ -66,7 +66,7 @@ def _scrub_secrets(text: str) -> str:
 
     The redactor is ``mureo.core.scrub`` (#758 phase 2), below the MCP
     layer. It used to be ``mureo.mcp.plugin_audit``, whose package
-    ``__init__`` imports the MCP server, which collects plugin tools AT
+    ``__init__`` then imported the MCP server, which collects plugin tools AT
     IMPORT — and since #516 that collection resolves the active
     ``RuntimeContext``, so importing it made *every* CLI command
     (``--help`` included) load whatever a registered

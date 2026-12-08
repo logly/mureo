@@ -24,7 +24,10 @@ from mureo.byod import runtime as byod_runtime
 from mureo.core.account_scope import normalize_customer_id
 from mureo.core.credential_source import call_source, current_google_source
 from mureo.core.runtime_context import runtime_google_ads_customer_ids
-from mureo.mcp._handlers_google_ads import _get_client, _no_google_creds
+
+# The base handler module imports this one at its end; importing these from
+# it would make this module unimportable on its own.
+from mureo.mcp._google_ads_client import _get_client, _no_google_creds
 from mureo.mcp._helpers import (
     _json_result,
     _opt,

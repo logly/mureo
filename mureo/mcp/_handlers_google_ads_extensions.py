@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from mcp.types import TextContent
 
-from mureo.mcp._handlers_google_ads import _get_client, _no_google_creds
+# The base handler module imports this one at its end; importing these from
+# it would make this module unimportable on its own.
+from mureo.mcp._google_ads_client import _get_client, _no_google_creds
 from mureo.mcp._helpers import (
     _json_result,
     _opt,

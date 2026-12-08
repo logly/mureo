@@ -12,10 +12,11 @@ to be fatal has to name the category *before* the fault happens:
     from mureo.mcp.server import main  # now raises on a plugin fault
 
 While this class lived in :mod:`mureo.mcp.tool_provider`, that sequence could
-not work: importing anything under ``mureo.mcp`` runs ``mureo/mcp/__init__.py``,
-which imports the server, so the plugin faults were already reported by the time
-the filter was installed — the documented strict mode silently did nothing
-(#807 review). ``-W error::...`` is no help either; the interpreter cannot
+not work: importing anything under ``mureo.mcp`` ran ``mureo/mcp/__init__.py``,
+which then imported the server (it no longer does, #1064), so the plugin faults
+were already reported by the time the filter was installed — the documented
+strict mode silently did nothing
+(#807). ``-W error::...`` is no help either; the interpreter cannot
 import a third-party category while parsing ``-W`` and skips the option with
 ``Invalid -W option ignored``.
 

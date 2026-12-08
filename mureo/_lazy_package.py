@@ -1,10 +1,12 @@
-"""PEP 562 attribute resolution for the lazy platform packages.
+"""PEP 562 attribute resolution for the lazy packages.
 
 ``mureo.google_ads`` and ``mureo.meta_ads`` resolve their re-exported names and
 their submodules on first access instead of at package import, so that a
 stdlib-only helper from one of them does not pay for the platform API client
 (#807). Both need the same two hooks, and both had a byte-identical copy of
-them; they live here once instead.
+them; they live here once instead. ``mureo.mcp`` uses them too, so that
+importing one of its submodules does not import the server and run provider
+discovery (#1064).
 
 A package keeps only the parts that cannot be shared: its ``__all__``, the
 ``_LAZY_EXPORTS`` table that says which module defines each of those names, and

@@ -311,9 +311,12 @@ mureo/
 │   ├── settings_remove.py   # remove_* counterparts of the MCP config / credential guard installers
 │   └── _tty.py              # TTY-safe helpers (confirm_or_default, is_tty) for non-interactive setup
 ├── mcp/                     # MCP server
+│   ├── __init__.py                        # Lazy (PEP 562): the package and its submodules import without the
+│   │                                      #   server, so a provider module may import them while discovery runs;
+│   │                                      #   handle_call_tool / handle_list_tools / main load it on access (#1064)
 │   ├── __main__.py                        # python -m mureo.mcp entry point
 │   ├── server.py                          # MCP server setup (stdio transport)
-│   ├── tool_checks.py                     # writes_to_platform / in_ops_history_scope / check_tool_call: dispatch's own classification, ops-history scope and caller-error checks, for a stored call (#983, #984)
+│   ├── tool_checks.py                     # writes_to_platform / in_ops_history_scope / check_tool_call: dispatch's own classification, ops-history scope and caller-error checks, for a stored call (#983, #984); reads the server through _server_slots and raises RuntimeError until it is loaded (#1064)
 │   ├── server_instructions.py             # Assembles the MCP `instructions` sections in order; never imports server
 │   ├── serving_providers.py               # Plugins serving a built-in platform under their own tool prefix:
 │   │                                      #   the Platform tool families block, the built-in refusal and the
@@ -321,9 +324,10 @@ mureo/
 │   ├── _plugin_tables.py                  # _PLUGIN_DISPATCH / _PLUGIN_SEMANTICS / _SERVING_PROVIDERS dict objects,
 │   │                                      #   below server so the journal hook and serving_providers import them
 │   │                                      #   at top level; server fills them in place at load (and on reload) (#879)
-│   ├── _server_slots.py                   # tool_families / dispatcher / policy_evaluator slots, below server so the
-│   │                                      #   journal, auto-evaluation and rollback hooks import them at top level;
-│   │                                      #   server publishes them at the end of its load (and on reload) (#879)
+│   ├── _server_slots.py                   # tool_families / dispatcher / policy_evaluator / call_checks slots, below
+│   │                                      #   server so the journal, auto-evaluation and rollback hooks and tool_checks
+│   │                                      #   import them at top level; server publishes them at the end of its load
+│   │                                      #   (and on reload) (#879, #1064)
 │   ├── _helpers.py                        # Shared handler utilities
 │   ├── tools_google_ads.py                # Google Ads tool definitions (aggregator)
 │   ├── _tools_google_ads_*.py             # Tool definition sub-modules

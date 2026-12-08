@@ -75,10 +75,10 @@ class TestTheCliUsesTheSharedReader:
     """Not a copy: the command must call these exact functions, or the two
     readers start disagreeing about what a match is.
 
-    The command imports them inside its callback rather than at module
-    scope, because ``mureo.mcp`` pulls the whole MCP server in at package
-    import and ``mureo.cli.main`` must not pay for that at startup (#486)
-    — so the pin is on the source and on the absence of local copies.
+    The command holds the module and reads each name through it at call
+    time, so a patched journal path or scan budget reaches the command; the
+    pin is on that module object, on the source and on the absence of local
+    copies.
     """
 
     def test_the_command_keeps_no_reader_of_its_own(self) -> None:
@@ -91,17 +91,18 @@ class TestTheCliUsesTheSharedReader:
         import inspect
 
         from mureo.cli import journal_cmd
+        from mureo.mcp import journal_read
 
+        assert journal_cmd.journal_read is journal_read
         source = inspect.getsource(journal_cmd)
-        assert "from mureo.mcp.journal_read import" in source
         for name in (
             "read_records_files",
             "read_records_tail_files",
             "record_matches",
             "JOURNAL_SCAN_LINES",
         ):
-            assert name in source
-        assert "record_matches(" in source
+            assert f"journal_read.{name}" in source
+        assert "journal_read.record_matches(" in source
 
 
 class TestReadRecords:

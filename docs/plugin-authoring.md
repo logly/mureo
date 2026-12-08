@@ -900,8 +900,9 @@ normally read the operator's credentials file (or the environment). A plugin
 that re-exposes those handlers under its own tool names, and resolves the
 credentials for each call itself, can hand them over with
 `mureo.core.credential_source` instead of patching module globals. (The old
-path, `mureo.mcp.credential_source`, re-exports the same objects but imports
-the whole MCP server; the new one does not, #863.)
+path, `mureo.mcp.credential_source`, re-exports the same objects, #863. It no
+longer imports the MCP server either, #1064, but the core path is the one to
+use in new code.)
 
 These types make up the surface:
 
@@ -993,6 +994,12 @@ class AcmeAdapter:
                 name.removeprefix("acme_"), arguments
             )
 ```
+
+The `tools_google_ads` import can sit at module level: importing a
+`mureo.mcp` submodule does not import the MCP server (#1064), so discovery can
+load this module while the server is still being imported. What a provider
+module may and may not import from `mureo.mcp` is listed under
+[Exposing operations as MCP tools](#exposing-operations-as-mcp-tools-mcptoolprovider).
 
 The rules the handlers follow while a source is active:
 
@@ -1621,10 +1628,10 @@ Rules the server enforces (a non-conforming provider is skipped with a
   from mureo.mcp.server import main  # now raises on a plugin fault
   ```
 
-  The order is the whole recipe, and the import has to be
-  `mureo.plugin_warnings` — importing anything under `mureo.mcp` imports
-  the server, which collects your plugin, which reports the fault; a
-  filter installed after that has nothing left to catch. (`-W
+  The order is the whole recipe, and the category is named from
+  `mureo.plugin_warnings` — importing `mureo.mcp.server` imports the
+  server, which collects your plugin, which reports the fault; a filter
+  installed after that has nothing left to catch. (`-W
   error::...` cannot be used for this at all: the interpreter cannot
   import a non-builtin category while parsing `-W` and skips the option
   with `Invalid -W option ignored`.)
@@ -1632,6 +1639,24 @@ Rules the server enforces (a non-conforming provider is skipped with a
   Better still, validate your schemas in your own CI with
   `jsonschema.Draft202012Validator.check_schema(tool.inputSchema)` for
   every tool `mcp_tools()` returns, and you will never need either.
+
+  **What your module may import from `mureo.mcp` at module level.** Any
+  `mureo.mcp` submodule (`mureo.mcp.tools_google_ads`,
+  `mureo.mcp.credential_source`, `mureo.mcp.tool_checks`, ...) and the
+  three stored-call checks (`from mureo.mcp import check_tool_call,
+  in_ops_history_scope, writes_to_platform`): importing the `mureo.mcp`
+  package or one of its submodules does not import the server (#1064).
+  Do not import `mureo.mcp.server`, or `handle_call_tool`,
+  `handle_list_tools` or `main` from `mureo.mcp`, at module level: each
+  imports the server, which runs discovery while your module is still
+  being loaded, and the registry drops your provider as a partially
+  initialized module for the whole process. The three checks answer from
+  the dispatcher's own tables, so they raise `RuntimeError` until
+  `mureo.mcp.server` has been imported; inside `handle_mcp_tool` it
+  always has been.
+  Do not map that `RuntimeError` to a default answer: it means the
+  question could not be asked, not that the tool is read-only or the
+  call is valid.
 
   **Keep your module's import cheap: it happens while the MCP server
   is still importing.** `collect_plugin_tools()` runs during `import

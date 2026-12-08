@@ -1112,14 +1112,14 @@ _SERVING_PROVIDERS.clear()
 _SERVING_PROVIDERS.update(_serving)
 del _serving
 
-# Published for the hook modules below this one (#879): they import
-# :mod:`mureo.mcp._server_slots` at top level instead of this module. Last, so
-# every name assigned here exists; a reload re-publishes the fresh objects.
+# Published last (every name exists by now) for the modules below, which import
+# :mod:`mureo.mcp._server_slots` instead of this module (#879); reload re-publishes.
 _server_slots.tool_families = _tool_families_view
 # Bound at publish time on purpose: no test monkeypatches ``handle_call_tool``.
 _server_slots.dispatcher = handle_call_tool
-# A lambda, not the function: resolved from this module's globals per call, so
-# a monkeypatched ``_evaluate_policy_gates`` steers the hooks too.
+# Lambdas, not the objects: resolved from this module's globals per call, so a
+# monkeypatched gate, tool set or validator steers the readers too (#1064).
 _server_slots.policy_evaluator = lambda name, arguments: _evaluate_policy_gates(
     name, arguments
 )
+_server_slots.call_checks = lambda: (_REASON_TOOLS, _OPS_TOOLS, _validate_tool_input)
