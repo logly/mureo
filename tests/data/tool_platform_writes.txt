@@ -10,6 +10,7 @@ creative_studio_generate_visual	read
 creative_studio_providers_list	read
 google_ads_accounts_list	read
 google_ads_ad_groups_create	write
+google_ads_ad_groups_get	read
 google_ads_ad_groups_list	read
 google_ads_ad_groups_update	write
 google_ads_ad_performance_compare	read

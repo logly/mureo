@@ -75,6 +75,7 @@ class TestIsMutatingBuiltinTool:
         [
             "_synthetic_test_tool_get",
             "google_ads_campaigns_get",
+            "google_ads_ad_groups_get",
             "google_ads_keywords_list",
             "google_ads_keywords_audit",
             "google_ads_search_terms_report",

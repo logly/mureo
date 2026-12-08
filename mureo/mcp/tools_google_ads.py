@@ -1,18 +1,19 @@
 """Google Ads MCP tool definitions
 
-Provides 91 tool definitions (MCP Tool).
+Provides 93 tool definitions (MCP Tool).
 Handler implementations are separated into _handlers_google_ads.py /
 _handlers_google_ads_extensions.py / _handlers_google_ads_analysis.py.
 
 Tool definitions are split into category sub-modules:
-  _tools_google_ads_campaigns.py    -- Campaigns, ad groups, ads, budgets
+  _tools_google_ads_campaigns.py    -- Campaigns, ads, budgets
+  _tools_google_ads_ad_groups.py    -- Ad groups
   _tools_google_ads_keywords.py     -- Keywords, negative keywords
   _tools_google_ads_placements.py   -- Negative placements (websites, apps, app categories)
   _tools_google_ads_extensions.py   -- Sitelinks, callouts, conversions, targeting
   _tools_google_ads_targeting.py    -- Demographic & audience criteria reads
   _tools_google_ads_analysis.py     -- Performance analysis, search terms, monitoring, capture
   _tools_google_ads_assets.py       -- Image assets
-  _tools_google_ads_asset_groups.py -- Performance Max asset-group text assets
+  _tools_google_ads_asset_groups.py -- Performance Max asset-group text and image assets
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from mureo.mcp._handlers_google_ads import (  # noqa: F401
 )
 
 # Import category-specific tool definitions
+from mureo.mcp._tools_google_ads_ad_groups import TOOLS as _TOOLS_AD_GROUPS
 from mureo.mcp._tools_google_ads_analysis import TOOLS as _TOOLS_ANALYSIS
 from mureo.mcp._tools_google_ads_asset_groups import TOOLS as _TOOLS_ASSET_GROUPS
 from mureo.mcp._tools_google_ads_assets import TOOLS as _TOOLS_ASSETS
@@ -38,11 +40,12 @@ from mureo.mcp._tools_google_ads_placements import TOOLS as _TOOLS_PLACEMENTS
 from mureo.mcp._tools_google_ads_targeting import TOOLS as _TOOLS_TARGETING
 
 # ---------------------------------------------------------------------------
-# Tool definitions (91) -- aggregated from sub-modules
+# Tool definitions (93) -- aggregated from sub-modules
 # ---------------------------------------------------------------------------
 
 TOOLS: list[Tool] = (
     _TOOLS_CAMPAIGNS
+    + _TOOLS_AD_GROUPS
     + _TOOLS_KEYWORDS
     + _TOOLS_EXTENSIONS
     + _TOOLS_TARGETING

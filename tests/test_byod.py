@@ -258,6 +258,26 @@ def test_byod_google_ads_client_reads_bundle_csv(google_ads_xlsx, fake_home):
     assert "Brand Search" in blob
 
 
+def test_byod_google_ads_client_gets_one_ad_group(google_ads_xlsx, fake_home):
+    """get_ad_group returns the row list_ad_groups lists, or None."""
+    import asyncio
+
+    from mureo.byod.bundle import import_bundle
+    from mureo.byod.clients import ByodGoogleAdsClient
+    from mureo.byod.runtime import byod_data_dir
+
+    import_bundle(google_ads_xlsx)
+    client = ByodGoogleAdsClient(
+        data_dir=byod_data_dir() / "google_ads",
+        customer_id="byod",
+    )
+    listed = asyncio.run(client.list_ad_groups())
+    assert listed
+    first = listed[0]
+    assert asyncio.run(client.get_ad_group(first["id"])) == first
+    assert asyncio.run(client.get_ad_group("999999999")) is None
+
+
 def test_byod_google_ads_client_round_trips_cost(google_ads_xlsx, fake_home):
     """Regression test for the cost-vs-cost_jpy schema-parity bug:
     the input xlsx has cost values 25.5 + 28.0 + 60.0 = 113.5; the
