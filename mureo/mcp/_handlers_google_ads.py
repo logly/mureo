@@ -120,6 +120,15 @@ async def handle_ad_groups_list(args: dict[str, Any]) -> list[TextContent]:
 
 
 @api_error_handler
+async def handle_ad_groups_get(args: dict[str, Any]) -> list[TextContent]:
+    client = await _get_client(args)
+    if client is None:
+        return _no_google_creds()
+    result = await client.get_ad_group(_require(args, "ad_group_id"))
+    return _json_result(result)
+
+
+@api_error_handler
 async def handle_ad_groups_create(args: dict[str, Any]) -> list[TextContent]:
     client = await _get_client(args)
     if client is None:
@@ -623,6 +632,7 @@ _HANDLERS_BASE: dict[str, Any] = {
     "google_ads_campaigns_update_status": handle_campaigns_update_status,
     "google_ads_campaigns_diagnose": handle_campaigns_diagnose,
     "google_ads_ad_groups_list": handle_ad_groups_list,
+    "google_ads_ad_groups_get": handle_ad_groups_get,
     "google_ads_ad_groups_create": handle_ad_groups_create,
     "google_ads_ad_groups_update": handle_ad_groups_update,
     "google_ads_ads_list": handle_ads_list,

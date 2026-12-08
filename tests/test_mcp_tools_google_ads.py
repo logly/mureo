@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import jsonschema
 import pytest
 
 
@@ -47,10 +48,11 @@ class TestGoogleAdsToolDefinitions:
     """Verify the Google Ads tool list is defined correctly."""
 
     def test_tool_count(self) -> None:
-        """All 92 tools are defined (89 + P-MAX asset-group list/replace
-        (#590) + the P-MAX asset-group image swap (#626))."""
+        """All 93 tools are defined (89 + P-MAX asset-group list/replace
+        (#590) + the P-MAX asset-group image swap (#626) + the single ad
+        group read (#1074))."""
         mod = _import_google_ads_tools()
-        assert len(mod.TOOLS) == 92
+        assert len(mod.TOOLS) == 93
 
     def test_all_tool_names(self) -> None:
         """Every tool name starts with google_ads_ (underscore-separated, per MCP spec)."""
@@ -80,6 +82,7 @@ class TestGoogleAdsToolDefinitions:
                 ["campaign_id", "status"],
             ),
             ("google_ads_ad_groups_list", []),
+            ("google_ads_ad_groups_get", ["ad_group_id"]),
             (
                 "google_ads_ad_groups_create",
                 ["campaign_id", "name"],
@@ -610,6 +613,72 @@ class TestGoogleAdsAdGroupHandlers:
         client.list_ad_groups.assert_awaited_once()
         parsed = json.loads(result[0].text)
         assert len(parsed) == 1
+
+    async def test_ad_groups_get(self) -> None:
+        mod = _import_google_ads_tools()
+        creds, client = _mock_google_ads_context()
+        client.get_ad_group.return_value = {"id": "10", "name": "AG1"}
+
+        with (
+            patch(
+                "mureo.auth.load_google_ads_credentials",
+                return_value=creds,
+            ),
+            patch(
+                "mureo.auth.create_google_ads_client",
+                return_value=client,
+            ),
+        ):
+            result = await mod.handle_tool(
+                "google_ads_ad_groups_get",
+                {"customer_id": "123", "ad_group_id": "10"},
+            )
+
+        client.get_ad_group.assert_awaited_once_with("10")
+        assert json.loads(result[0].text) == {"id": "10", "name": "AG1"}
+
+    async def test_ad_groups_get_returns_null_when_not_found(self) -> None:
+        mod = _import_google_ads_tools()
+        creds, client = _mock_google_ads_context()
+        client.get_ad_group.return_value = None
+
+        with (
+            patch(
+                "mureo.auth.load_google_ads_credentials",
+                return_value=creds,
+            ),
+            patch(
+                "mureo.auth.create_google_ads_client",
+                return_value=client,
+            ),
+        ):
+            result = await mod.handle_tool(
+                "google_ads_ad_groups_get",
+                {"customer_id": "123", "ad_group_id": "999"},
+            )
+
+        assert json.loads(result[0].text) is None
+
+    async def test_ad_groups_get_without_credentials(self) -> None:
+        mod = _import_google_ads_tools()
+        with patch(
+            "mureo.auth.load_google_ads_credentials",
+            return_value=None,
+        ):
+            result = await mod.handle_tool(
+                "google_ads_ad_groups_get", {"ad_group_id": "10"}
+            )
+        assert any("Credentials not found" in r.text for r in result)
+
+    def test_ad_groups_get_schema_refuses_unknown_properties(self) -> None:
+        mod = _import_google_ads_tools()
+        tool = next(t for t in mod.TOOLS if t.name == "google_ads_ad_groups_get")
+        assert set(tool.inputSchema["properties"]) == {"customer_id", "ad_group_id"}
+        jsonschema.validate({"ad_group_id": "10"}, tool.inputSchema)
+        with pytest.raises(jsonschema.ValidationError, match="Additional properties"):
+            jsonschema.validate(
+                {"ad_group_id": "10", "campaign_id": "1"}, tool.inputSchema
+            )
 
     async def test_ad_groups_create(self) -> None:
         mod = _import_google_ads_tools()

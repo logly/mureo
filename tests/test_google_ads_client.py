@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from google.ads.googleads.errors import GoogleAdsException
 
+from mureo.google_ads._ad_groups import _AdGroupsMixin
 from mureo.google_ads._api_version import GOOGLE_ADS_API_VERSION
 from mureo.google_ads.client import (
     _VALID_MATCH_TYPES,
@@ -746,6 +747,83 @@ class TestListAdGroups:
             await client.list_ad_groups(campaign_id="111")
             query = mock_search.call_args[0][0]
             assert "campaigns/111" in query
+
+
+# ---------------------------------------------------------------------------
+# get_ad_group
+# ---------------------------------------------------------------------------
+
+
+def _ad_group_row() -> MagicMock:
+    row = MagicMock()
+    row.ad_group.id = 10
+    row.ad_group.name = "Group A"
+    row.ad_group.status = 2
+    row.ad_group.campaign = "customers/1234567890/campaigns/1"
+    row.ad_group.cpc_bid_micros = 100_000_000
+    row.campaign.id = 1
+    row.campaign.name = "Campaign A"
+    row.campaign.status = 2
+    return row
+
+
+@pytest.mark.unit
+def test_ad_group_reads_resolve_to_the_ad_groups_mixin() -> None:
+    """_DiagnosticsMixin declares an empty-body list_ad_groups stub, so a base
+    order that puts it ahead of _AdGroupsMixin would make the read return None."""
+    assert GoogleAdsApiClient.list_ad_groups is _AdGroupsMixin.list_ad_groups
+    assert GoogleAdsApiClient.get_ad_group is _AdGroupsMixin.get_ad_group
+
+
+@pytest.mark.unit
+class TestGetAdGroup:
+    @pytest.mark.asyncio
+    async def test_queries_one_ad_group_by_id(self) -> None:
+        client = _make_client()
+        with patch.object(client, "_search", return_value=[]) as mock_search:
+            await client.get_ad_group("10")
+        assert mock_search.call_count == 1
+        query = mock_search.call_args[0][0]
+        assert "FROM ad_group" in query
+        assert "ad_group.id = 10" in query
+
+    @pytest.mark.asyncio
+    async def test_selects_the_same_fields_as_list_ad_groups(self) -> None:
+        client = _make_client()
+        with patch.object(client, "_search", return_value=[]) as mock_search:
+            await client.get_ad_group("10")
+            await client.list_ad_groups()
+        get_query, list_query = (c[0][0] for c in mock_search.call_args_list)
+        assert get_query.split("WHERE")[0] == list_query.split("ORDER BY")[0]
+
+    @pytest.mark.asyncio
+    async def test_returns_the_row_list_ad_groups_returns(self) -> None:
+        client = _make_client()
+        row = _ad_group_row()
+        with patch.object(client, "_search", return_value=[row]):
+            listed = await client.list_ad_groups()
+            result = await client.get_ad_group("10")
+        assert result == listed[0]
+        assert result is not None
+        assert result["id"] == "10"
+        assert result["campaign_name"] == "Campaign A"
+
+    @pytest.mark.asyncio
+    async def test_returns_none_when_not_found(self) -> None:
+        client = _make_client()
+        with patch.object(client, "_search", return_value=[]):
+            result = await client.get_ad_group("999")
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_invalid_id_rejected_before_any_query(self) -> None:
+        client = _make_client()
+        with (
+            patch.object(client, "_search", return_value=[]) as mock_search,
+            pytest.raises(ValueError, match="Invalid ad_group_id"),
+        ):
+            await client.get_ad_group("10 OR 1=1")
+        mock_search.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

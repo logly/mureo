@@ -31,6 +31,7 @@ mureo/
 │   ├── mappers.py       # Response mapping to structured dicts
 │   ├── _enum_names.py   # map_enum_name + SDK-derived int->name maps (raw protobuf has no .name, #588)
 │   ├── _placement_mappers.py # Negative-placement + group_placement_view row mappers (#544/#547)
+│   ├── _ad_groups.py    # AdGroupsMixin (ad group reads: list + get by id share one SELECT, #1074)
 │   ├── _ads.py          # AdsMixin (RSA create/update/status/list)
 │   ├── _ads_display.py  # DisplayAdsMixin (RDA create + RDAUploadError)
 │   ├── _asset_groups.py # AssetGroupsMixin (Performance Max asset groups: one read for
@@ -469,7 +470,7 @@ in `_CANONICAL_ONLY_SKILLS` with its reason, not hidden behind a name filter.
 | Category | Tools |
 |----------|-------|
 | Campaigns | `campaigns.list`, `campaigns.get`, `campaigns.create`, `campaigns.update`, `campaigns.update_status`, `campaigns.diagnose` |
-| Ad Groups | `ad_groups.list`, `ad_groups.create`, `ad_groups.update` |
+| Ad Groups | `ad_groups.list`, `ad_groups.get`, `ad_groups.create`, `ad_groups.update` |
 | Ads | `ads.list`, `ads.create`, `ads.create_display`, `ads.update`, `ads.update_status`, `ads.policy_details` |
 | Keywords | `keywords.list`, `keywords.add`, `keywords.remove`, `keywords.suggest`, `keywords.diagnose`, `keywords.pause`, `keywords.audit`, `keywords.cross_adgroup_duplicates` |
 | Negative Keywords | `negative_keywords.list`, `negative_keywords.add`, `negative_keywords.remove`, `negative_keywords.add_to_ad_group`, `negative_keywords.suggest` |

@@ -162,16 +162,23 @@ class ByodGoogleAdsClient:
             rows = [r for r in rows if r.get("campaign_id") == str(campaign_id)]
         if status_filter:
             rows = [r for r in rows if r.get("status") == status_filter]
-        return [
-            {
-                "id": r.get("ad_group_id"),
-                "campaign_id": r.get("campaign_id"),
-                "name": r.get("name"),
-                "status": r.get("status"),
-                "type": "SEARCH_STANDARD",
-            }
-            for r in rows
-        ]
+        return [self._ad_group_to_dict(r) for r in rows]
+
+    @staticmethod
+    def _ad_group_to_dict(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": row.get("ad_group_id"),
+            "campaign_id": row.get("campaign_id"),
+            "name": row.get("name"),
+            "status": row.get("status"),
+            "type": "SEARCH_STANDARD",
+        }
+
+    async def get_ad_group(self, ad_group_id: str) -> dict[str, Any] | None:
+        for r in self._ad_groups():
+            if r.get("ad_group_id") == str(ad_group_id):
+                return self._ad_group_to_dict(r)
+        return None
 
     async def list_ads(
         self,
