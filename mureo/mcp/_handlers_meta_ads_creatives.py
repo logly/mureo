@@ -130,6 +130,7 @@ async def handle_creatives_create_carousel(args: dict[str, Any]) -> list[TextCon
         cards=_require(args, "cards"),
         link=_require(args, "link"),
         name=_opt(args, "name"),
+        url_tags=_opt(args, "url_tags"),
     )
     return _json_result(result)
 
@@ -146,5 +147,6 @@ async def handle_creatives_create_collection(args: dict[str, Any]) -> list[TextC
         cover_image_hash=_opt(args, "cover_image_hash"),
         cover_video_id=_opt(args, "cover_video_id"),
         name=_opt(args, "name"),
+        url_tags=_opt(args, "url_tags"),
     )
     return _json_result(result)

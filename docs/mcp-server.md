@@ -384,10 +384,12 @@ see its *Apply or draft* section.
 |------|-------------|-------------------|
 | `meta_ads_ads_list` | List ads | `account_id` |
 | `meta_ads_ads_create` | Create an ad | `account_id`, `ad_set_id`, `name`, `creative_id` |
-| `meta_ads_ads_update` | Update an ad | `account_id`, `ad_id` |
+| `meta_ads_ads_update` | Update an ad's name, status or URL parameters (`url_tags`) | `account_id`, `ad_id` |
 | `meta_ads_ads_get` | Get ad details | `account_id`, `ad_id` |
 | `meta_ads_ads_pause` | Pause an ad | `account_id`, `ad_id` |
 | `meta_ads_ads_enable` | Enable a paused ad | `account_id`, `ad_id` |
+
+`meta_ads_ads_update` with `url_tags` changes the URL parameters Meta appends to the ad's destination link (#1085); an empty string removes them. An existing creative's `url_tags` cannot be edited, so the ad is moved onto a copy of its creative and ends up on a new creative id. The copy carries the post (image, text and call to action), the Instagram account, and the creative-enhancement and multi-advertiser settings (`degrees_of_freedom_spec`, `contextual_multi_ads`); other creative-level settings, for example ad labels, are not carried. The copy is read back before the swap; if it does not show the same content and the new URL parameters, it is deleted and the ad is left on its original creative. The swap and any `name` / `status` change go in one request. If that request fails, the ad is re-read: the copy is deleted when the ad is still on another creative, and kept (with a warning in the log) when the ad reports the copy or cannot be re-read; the request's error is raised either way. `url_tags` cannot be combined with a creative change. The result adds `ad_id`, `url_tags`, `previous_url_tags`, `creative_id` and `previous_creative_id`; pass `previous_url_tags` back to reverse. When the value equals the current one, no creative is created. Creatives with no reusable Page post, asset-feed creatives and catalog creatives are refused with a validation error; create a new creative with `url_tags` and a replacement ad instead.
 
 #### Creatives
 
@@ -400,6 +402,8 @@ see its *Apply or draft* section.
 | `meta_ads_creatives_create_dynamic` | Create a dynamic product ad creative | `account_id`, `name`, `page_id`, `image_hashes`, `bodies`, `titles`, `link_url` |
 | `meta_ads_creatives_create_lead` | Create a Lead Ad creative attached to an Instant Form | `account_id`, `name`, `page_id`, `form_id`, `link_url` |
 | `meta_ads_creatives_upload_image` | Upload an image from a public HTTPS URL | `account_id`, `image_url` |
+
+The five creative-create tools take an optional `url_tags`: the URL parameters Meta appends to the destination link at delivery time (the "URL parameters" field in Ads Manager), written as `key=value` pairs joined by `&`, e.g. `utm_source=meta&utm_content=video_a`. A leading `?` or `&` is dropped; whitespace, `#` and a full URL are rejected before any request. Omitted or empty, the request is the same as without the argument.
 
 #### Images
 
