@@ -54,6 +54,27 @@ def _summarize_page_photo(photo: dict[str, Any]) -> dict[str, Any] | None:
     return summary
 
 
+def own_post_id(page_id: str, post_id: str) -> str:
+    """The post's own id, from a bare id or a ``<page_id>_<post_id>`` id.
+
+    A page's ``/posts`` listing returns each post id in the compound form, so
+    ``meta_ads_page_posts_list`` hands that form out (#1071). Raises
+    ``ValueError`` when the compound id names a page other than ``page_id``.
+    Both ids are compared as text, so an id given as a number reads the same
+    as its string form.
+    """
+    post_id = str(post_id)
+    page, sep, own = post_id.partition("_")
+    if not sep:
+        return post_id
+    if page != str(page_id):
+        raise ValueError(
+            f"post_id {post_id!r} is a post of page {page!r}, not of "
+            f"page_id {page_id!r}."
+        )
+    return own
+
+
 class PagePostsMixin:
     """Meta Ads page post operations mixin
 
@@ -113,14 +134,14 @@ class PagePostsMixin:
 
         Args:
             page_id: Facebook page ID
-            post_id: Post ID
+            post_id: Post ID, bare or as ``<page_id>_<post_id>``
             ad_set_id: Parent ad set ID
             name: Ad name (auto-generated if not specified)
 
         Returns:
             Created ad information
         """
-        object_story_id = f"{page_id}_{post_id}"
+        object_story_id = f"{page_id}_{own_post_id(page_id, post_id)}"
         ad_name = name if name is not None else f"Boost: {object_story_id}"
 
         data: dict[str, Any] = {
