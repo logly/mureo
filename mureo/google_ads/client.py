@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from mureo.throttle import Throttler
 
 from mureo.core import clock
+from mureo.google_ads._ad_groups import _AdGroupsMixin
 from mureo.google_ads._ads import _AdsMixin
 from mureo.google_ads._ads_display import _DisplayAdsMixin
 from mureo.google_ads._analysis import _AnalysisMixin
@@ -64,7 +65,6 @@ from mureo.google_ads.mappers import (
     BUDGET_DELIVERY_METHOD_MAP,
     BUDGET_PERIOD_MAP,
     BUDGET_STATUS_MAP,
-    map_ad_group,
     map_ad_performance_report,
     map_bidding_strategy_type,
     map_campaign,
@@ -194,6 +194,8 @@ PARTNER_CPA_WARNING_RATIO: float = 2.0
 
 class GoogleAdsApiClient(  # type: ignore[misc]
     _AdsMixin,
+    # Ahead of _DiagnosticsMixin, whose list_ad_groups stub would shadow it.
+    _AdGroupsMixin,
     _DisplayAdsMixin,
     _AssetGroupsMixin,
     _AssetGroupImagesMixin,
@@ -768,35 +770,7 @@ class GoogleAdsApiClient(  # type: ignore[misc]
         )
         return {"resource_name": response.results[0].resource_name}
 
-    # === Ad Groups ===
-
-    async def list_ad_groups(  # type: ignore[override]
-        self,
-        campaign_id: str | None = None,
-        status_filter: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """List ad groups."""
-        query = """
-            SELECT
-                ad_group.id, ad_group.name, ad_group.status,
-                ad_group.campaign, ad_group.cpc_bid_micros,
-                campaign.id, campaign.name, campaign.status
-            FROM ad_group
-        """
-        conditions: list[str] = []
-        if campaign_id:
-            self._validate_id(campaign_id, "campaign_id")
-            conditions.append(
-                f"ad_group.campaign = 'customers/{self._customer_id}/campaigns/{campaign_id}'"
-            )
-        if status_filter:
-            validated = self._validate_status(status_filter)
-            conditions.append(f"ad_group.status = '{validated}'")
-        if conditions:
-            query += "\n            WHERE " + " AND ".join(conditions)
-        query += "\n            ORDER BY ad_group.id"
-        response = await self._search(query)
-        return [map_ad_group(row.ad_group, row.campaign) for row in response]
+    # === Ad Groups (reads live in _AdGroupsMixin) ===
 
     @_wrap_mutate_error("ad group creation")
     async def create_ad_group(self, params: dict[str, Any]) -> dict[str, Any]:

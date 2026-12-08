@@ -132,6 +132,7 @@ mureo/
 ├── google_ads/              # Google Ads API client
 │   ├── client.py            # GoogleAdsApiClient (Mixins)
 │   ├── mappers.py           # Response mapping to structured dicts
+│   ├── _ad_groups.py        # _AdGroupsMixin (ad group reads: list, get by id)
 │   ├── _ads.py              # _AdsMixin (create/update/list RSAs)
 │   ├── _ads_display.py      # _DisplayAdsMixin (create RDAs + RDAUploadError)
 │   ├── _asset_groups.py     # _AssetGroupsMixin (Performance Max asset groups: read, text swap)
@@ -754,7 +755,7 @@ The Amazon bridge is the reason mureo sits in the request path rather than letti
 
 ## Command-Based Workflow System
 
-In addition to the 270 individual MCP tools, mureo provides **workflow commands** as Claude Code native slash skills (deployed to `~/.claude/skills/`). These commands are **platform-agnostic orchestration instructions** that guide the AI agent to discover platforms, select tools, and synthesize cross-platform insights — all driven by the strategy context in `STRATEGY.md`.
+In addition to the 271 individual MCP tools, mureo provides **workflow commands** as Claude Code native slash skills (deployed to `~/.claude/skills/`). These commands are **platform-agnostic orchestration instructions** that guide the AI agent to discover platforms, select tools, and synthesize cross-platform insights — all driven by the strategy context in `STRATEGY.md`.
 
 ### How It Works
 

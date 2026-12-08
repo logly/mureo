@@ -195,6 +195,7 @@ class TestChangeClassification:
         [
             "google_ads_campaigns_list",
             "google_ads_campaigns_get",
+            "google_ads_ad_groups_get",
             "google_ads_performance_report",
             "google_ads_search_terms_report",
             "meta_ads_insights_report",
