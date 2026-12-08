@@ -136,9 +136,10 @@ def test_every_mureo_module_imports_as_the_first_import(
 # client_factory / bundled_providers never import ``mureo.mcp`` (#863)
 # ---------------------------------------------------------------------------
 
-#: Packages (and top-level modules) below ``mureo.mcp``. ``mureo/mcp/__init__``
-#: loads the whole server, so any ``mureo.mcp.*`` import from here — even a
-#: function-local one — reaches back up through every tool module.
+#: Packages (and top-level modules) below ``mureo.mcp``. The server imports
+#: them while it loads, so any ``mureo.mcp.*`` import from here — even a
+#: function-local one — is an upward dependency, and the next caller to reach
+#: it in a different order meets the cycle.
 _BELOW_MCP = (
     "rollback",
     "policy",

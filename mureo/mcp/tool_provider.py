@@ -56,9 +56,11 @@ from mureo.core.providers import registry as _registry
 
 # Re-exported, defined in a leaf module. A deployment that promotes this
 # category to an error has to name it before the warnings are emitted, and
-# importing anything under ``mureo.mcp`` runs ``mureo/mcp/__init__.py``, which
-# imports the server — so importing the category from here was already too
-# late to filter on (#807 review). Kept in ``__all__`` for compatibility.
+# importing anything under ``mureo.mcp`` used to run a ``mureo/mcp/__init__.py``
+# that imported the server — so importing the category from here was too late
+# to filter on (#807). The package no longer imports the server (#1064), but
+# ``mureo.plugin_warnings`` stays the documented home, and the name is kept in
+# ``__all__`` for compatibility.
 from mureo.plugin_warnings import PluginToolWarning
 
 logger = logging.getLogger(__name__)

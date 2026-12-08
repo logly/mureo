@@ -115,8 +115,11 @@ FORBIDDEN_EAGER_PREFIXES = (
 IMPORT_CONDUITS = ("mureo._lazy_package", "mureo.google_ads", "mureo.meta_ads")
 
 # Package -> submodule the package must not import just because it was imported.
+# ``mureo.mcp`` keeps the server out so a provider module can import one of its
+# submodules while discovery runs (#1064).
 LAZY_PACKAGES = {
     "mureo.google_ads": "mureo.google_ads.client",
+    "mureo.mcp": "mureo.mcp.server",
     "mureo.meta_ads": "mureo.meta_ads.client",
 }
 
@@ -506,8 +509,8 @@ class TestEagerPlatformImports:
 
         The recipe in docs/plugin-authoring.md is: name the category, install
         the filter, import the server. While the category lived under
-        ``mureo.mcp``, naming it ran ``mureo/mcp/__init__.py``, which imports the
-        server, which collects the plugins and reports their faults — so the
+        ``mureo.mcp``, naming it ran ``mureo/mcp/__init__.py``, which then imported
+        the server, which collects the plugins and reports their faults — so the
         filter was always installed after the warnings it was meant to catch.
         """
         proc = run_in_fresh_interpreter(_WARNING_CATEGORY_CODE)

@@ -7,9 +7,10 @@ a file-sourced token refresh; the shared rate limiter) (#875), then, in a
 run with a Meta ad-account allow-list, binds the object ids the call names
 to it (:func:`mureo.meta_ads.id_binding.verify_ids`, #1068).
 :func:`_entity_result` marks entity reads served from a BYOD import. Split
-out of :mod:`mureo.mcp._handlers_meta_ads`, which re-exports these names so
-the sibling handler modules and existing callers keep importing them from
-there.
+out of :mod:`mureo.mcp._handlers_meta_ads`, which re-exports these names for
+its existing callers; the split handler modules import them from here, so
+none depends on the base module (which imports some of those modules at its
+end).
 """
 
 from __future__ import annotations

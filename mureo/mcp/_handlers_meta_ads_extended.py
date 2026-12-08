@@ -21,13 +21,13 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from mcp.types import TextContent
 
-from mureo.mcp._handlers_meta_ads import _get_client, _no_meta_creds
 from mureo.mcp._helpers import (
     _json_result,
     _opt,
     _require,
     api_error_handler,
 )
+from mureo.mcp._meta_ads_client import _get_client, _no_meta_creds
 
 logger = logging.getLogger(__name__)
 

@@ -91,6 +91,7 @@ from mureo.core.runtime_context import (
 from mureo.core.scrub import scrub_capped, scrub_text
 from mureo.core.secret_store import FilesystemSecretStore, SecretStoreError
 from mureo.logging_setup import safe_http_log_line
+from mureo.mcp.plugin_audit import _MAX_STR
 from mureo.meta_ads.accounts import (
     MetaAccountFetchError,
     MetaTokenInvalidError,
@@ -522,12 +523,6 @@ def _generate_amazon_manifest(
     ``~/.mureo``, so a relocating runtime got a written manifest and a
     toolless bridge.
     """
-    # Startup cost (~300 ms CPU): ``mureo.mcp`` loads the MCP server at
-    # package import, so the cap is read on this failure path only (#863).
-    from mureo.mcp.plugin_audit import (  # noqa: PLC0415 — startup cost (#863)
-        _MAX_STR,
-    )
-
     out_path = amazon_manifest.manifest_path_for(credentials_path)
     try:
         written = run_coroutine(
@@ -1818,12 +1813,6 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         say "codes expire in 5 minutes, authorize again" instead of
         sending the operator to check their client secret.
         """
-        # Startup cost (~300 ms CPU): ``mureo.mcp`` loads the MCP server at
-        # package import, so the cap is read on this failure path only (#863).
-        from mureo.mcp.plugin_audit import (  # noqa: PLC0415 — startup cost (#863)
-            _MAX_STR,
-        )
-
         detail = scrub_capped(str(exc), _MAX_STR)
         logger.warning("Amazon authorization exchange failed: %s", detail)
         rejected = isinstance(exc, lwa.AmazonAuthCodeError)

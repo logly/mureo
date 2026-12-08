@@ -43,6 +43,10 @@ import typer
 from mureo.cli._journal_verify import verify_command
 from mureo.core.rotation import sibling_files
 
+# Read through the modules (not bound to names here) so a monkeypatched
+# journal path or scan budget is honoured at call time.
+from mureo.mcp import journal, journal_read
+
 if TYPE_CHECKING:
     from datetime import date
 
@@ -174,19 +178,17 @@ def _read_sources(
     says the budget ran out, so the caller can say what it did not look
     at rather than letting a bounded answer read as a complete one.
     """
-    # Startup cost (~300 ms CPU): ``mureo.mcp`` loads the MCP server at
-    # package import, so the journal readers wait for the command (#486).
-    from mureo.mcp.journal_read import (  # noqa: PLC0415 — startup cost (#486)
-        JOURNAL_SCAN_LINES,
-        read_records_files,
-        read_records_tail_files,
-    )
-
     if not bounded:
-        records, skipped = read_records_files(sources)
+        records, skipped = journal_read.read_records_files(sources)
         return records, skipped, False
-    tail = read_records_tail_files(sources, JOURNAL_SCAN_LINES)
-    return tail.records, tail.skipped_lines, tail.scanned_lines >= JOURNAL_SCAN_LINES
+    tail = journal_read.read_records_tail_files(
+        sources, journal_read.JOURNAL_SCAN_LINES
+    )
+    return (
+        tail.records,
+        tail.skipped_lines,
+        tail.scanned_lines >= journal_read.JOURNAL_SCAN_LINES,
+    )
 
 
 def _parse_since(since: str | None) -> date | None:
@@ -212,20 +214,7 @@ def show_journal(
     verify: bool = _VERIFY_OPTION,
 ) -> None:
     """Show recorded MCP tool calls, newest last."""
-    # Startup cost (~300 ms CPU): ``mureo.mcp`` loads the MCP server at
-    # package import, so the journal readers wait for the command (#486).
-    # The parse and the filter are shared with ``mureo_history_query``
-    # (#758 phase 4b): one file must not have two answers to "does this
-    # record match".
-    from mureo.mcp.journal import (  # noqa: PLC0415 — startup cost (#486)
-        journal_path,
-    )
-    from mureo.mcp.journal_read import (  # noqa: PLC0415 — startup cost (#486)
-        JOURNAL_SCAN_LINES,
-        record_matches,
-    )
-
-    target = Path(path) if path is not None else journal_path()
+    target = Path(path) if path is not None else journal.journal_path()
     if verify:
         raise typer.Exit(verify_command(target, as_json=as_json))
 
@@ -244,7 +233,7 @@ def show_journal(
     kept = [
         record
         for record in records
-        if record_matches(
+        if journal_read.record_matches(
             record,
             tool=tool,
             since=cutoff,
@@ -263,7 +252,7 @@ def show_journal(
         typer.echo(f"skipped {skipped} malformed line(s)", err=True)
     if bound_hit:
         typer.echo(
-            f"(scanned the last {JOURNAL_SCAN_LINES} lines; "
+            f"(scanned the last {journal_read.JOURNAL_SCAN_LINES} lines; "
             "older records not shown)",
             err=True,
         )
