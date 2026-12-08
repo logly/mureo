@@ -13,6 +13,18 @@ pixel, an Instagram account or a split test names no owning ad account
 itself and must be listed under an allowed one (``adspixels``, the Instagram
 edges, ``ad_studies``).
 
+A page is not owned by an ad account. It is confirmed when the business that
+owns it is the business of an allowed account, when an allowed account lists
+it under ``promote_pages`` (pages already promoted from that account), or
+when an allowed account's business lists it under ``client_pages`` (a page
+another business owns and shares with it); those are the only relations the
+platform exposes between a page and an ad account. A page no business
+portfolio owns has none of them, so for it the kind check is all there is. A
+lead form belongs to a page: its read names the page, and that page must
+pass the same confirmation. A video's read names no owner; it is confirmed
+when an allowed account's video library (``advideos``) lists it, asked with
+an id filter so one request answers.
+
 The platform answers both a dead token and a token that may not read one
 object with the error type the client raises as ``PlatformAuthError``. On
 that error the credential is probed once (``/me``): if the probe also fails,
@@ -27,8 +39,9 @@ What is not walked, and why:
   verified, each with its reason. Those that are platform object ids
   (:data:`FORMAT_CHECKED_ID_ARGUMENTS`) must still be digit-only ids, so
   their value cannot alter a request path.
-- ``form_id``: the kind is verified, the owner is not. A lead form belongs to
-  a page, not to an ad account, so no ad-account field can confirm it.
+- Catalogs and products stay bound to the business, not to one ad account:
+  the platform exposes no relation between a catalog and a single ad
+  account, only between a catalog and a business.
 - Ids nested inside object arguments (``promoted_object``, ``targeting``, …)
   are values of a request addressed to the allowed ad account and are not
   walked.
@@ -40,6 +53,7 @@ refused id is asked again on the next call. Nothing here imports
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
@@ -93,6 +107,10 @@ class _Rule:
 
 
 _AUDIENCE = _Rule("account_id,subtype", "subtype", "account")
+#: ``fan_count`` is a field only a page carries: an ad account or a business
+#: read rejects it. ``business`` is absent when no business portfolio owns
+#: the page.
+_PAGE = _Rule("fan_count,business{id}", "fan_count", "page")
 
 ID_ARGUMENTS: Mapping[str, _Rule] = {
     "campaign_id": _Rule("account_id,objective", "objective", "account"),
@@ -110,7 +128,9 @@ ID_ARGUMENTS: Mapping[str, _Rule] = {
     "business_id": _Rule(None, None, "business"),
     "pixel_id": _Rule(None, None, "pixel"),
     "ig_user_id": _Rule(None, None, "instagram"),
-    "form_id": _Rule("questions", "questions", "none"),
+    "page_id": _PAGE,
+    "form_id": _Rule("questions,page{id}", "questions", "form"),
+    "video_id": _Rule(None, None, "video"),
 }
 
 _PASSED_AS_VALUE = (
@@ -119,15 +139,6 @@ _PASSED_AS_VALUE = (
 )
 
 UNCHECKED_ID_ARGUMENTS: Mapping[str, str] = {
-    "page_id": (
-        "a page is not owned by an ad account, so no read under the allow-list "
-        "confirms it; its format is checked."
-    ),
-    "video_id": (
-        "a video's read does not name an owning ad account; its format is "
-        "checked, and where it is a creative's value the platform validates "
-        "it against the ad account."
-    ),
     "cover_video_id": _PASSED_AS_VALUE,
     "media_id": _PASSED_AS_VALUE,
     "post_id": _PASSED_AS_VALUE,
@@ -142,17 +153,15 @@ UNCHECKED_ID_ARGUMENTS: Mapping[str, str] = {
     "content_ids": "the advertiser's own content keys sent with an event.",
 }
 
-#: Unconfirmed arguments that are platform object ids. Some reach a request
-#: path (``/{page_id}/leadgen_forms``, ``/{video_id}/thumbnails``), so the
-#: value must be a digit-only id that cannot alter the path. ``post_id`` and
-#: ``media_id`` are digit-only too: the client joins them to the page or
-#: Instagram account id itself (``<owner>_<id>``). A ``post_id`` may also come
-#: in the ``<page_id>_<post_id>`` form the page's post listing returns, for the
-#: call's own ``page_id``; then its post part is checked (#1071).
+#: Unconfirmed arguments that are platform object ids, so the value must be a
+#: digit-only id that cannot alter a request. ``post_id`` and ``media_id``
+#: are joined by the client to the page or Instagram account id itself
+#: (``<owner>_<id>``). A ``post_id`` may also come in the
+#: ``<page_id>_<post_id>`` form the page's post listing returns, for the
+#: call's own ``page_id``; then its post part is checked (#1071), and the
+#: ``page_id`` itself is confirmed.
 FORMAT_CHECKED_ID_ARGUMENTS: frozenset[str] = frozenset(
     {
-        "page_id",
-        "video_id",
         "cover_video_id",
         "media_id",
         "post_id",
@@ -297,7 +306,9 @@ def _next_cursor(body: Mapping[str, Any]) -> str | None:
     return after if isinstance(after, str) and after else None
 
 
-async def _listing_contains(client: MetaAdsApiClient, path: str, target: str) -> bool:
+async def _listing_contains(
+    client: MetaAdsApiClient, path: str, target: str, *, id_filter: bool = False
+) -> bool:
     """Whether ``target`` is listed under ``path``, within the page cap.
 
     The cursor walk follows the ``paging.next`` / ``cursors.after`` shape
@@ -305,8 +316,17 @@ async def _listing_contains(client: MetaAdsApiClient, path: str, target: str) ->
     ``MetaAdsApiClient._get_all_insights``: that reader collects every page,
     while this walk stops at the first page that lists the id and is bounded
     by :data:`LISTING_PAGE_CAP`.
+
+    ``id_filter`` asks the edge for ``target`` alone (``filtering`` on
+    ``id``), for an edge too long to walk. Membership is still each row's id
+    compared with ``target``, so an edge that ignored the filter can only
+    fail to confirm, never confirm another id.
     """
     params: dict[str, Any] = {"fields": "id", "limit": LISTING_PAGE_SIZE}
+    if id_filter:
+        params["filtering"] = json.dumps(
+            [{"field": "id", "operator": "IN", "value": [target]}]
+        )
     for _ in range(LISTING_PAGE_CAP):
         body = await client._get(path, params)
         if not isinstance(body, Mapping):
@@ -325,13 +345,20 @@ async def _listing_contains(client: MetaAdsApiClient, path: str, target: str) ->
 
 
 async def _listed(
-    client: MetaAdsApiClient, owner_path: str, edge: str, target: str
+    client: MetaAdsApiClient,
+    owner_path: str,
+    edge: str,
+    target: str,
+    *,
+    id_filter: bool = False,
 ) -> bool:
     """A cached listing membership under ``/{owner_path}/{edge}``."""
     key = ("listing", owner_path, edge, target)
     if key in _cache:
         return True
-    if not await _listing_contains(client, f"/{owner_path}/{edge}", target):
+    if not await _listing_contains(
+        client, f"/{owner_path}/{edge}", target, id_filter=id_filter
+    ):
         return False
     _remember(key, "")
     return True
@@ -342,12 +369,14 @@ async def _listed_under_allowed(
     edges: tuple[str, ...],
     obj_id: str,
     allowed: frozenset[str],
+    *,
+    id_filter: bool = False,
 ) -> bool:
     """True when an allowed ad account lists ``obj_id`` under one of ``edges``."""
     for account in sorted(allowed):
         path = canonical_meta_account_id(account)
         for edge in edges:
-            if await _listed(client, path, edge, obj_id):
+            if await _listed(client, path, edge, obj_id, id_filter=id_filter):
                 return True
     return False
 
@@ -360,6 +389,40 @@ async def _catalog_owned(
         return True
     for business in await _allowed_businesses(client, allowed):
         if await _listed(client, business, "client_product_catalogs", catalog):
+            return True
+    return False
+
+
+async def _page_bound(
+    client: MetaAdsApiClient,
+    page: str,
+    body: Mapping[str, Any],
+    allowed: frozenset[str],
+) -> bool:
+    """Owned by an allowed account's business, promoted from an allowed
+    account, or shared with an allowed account's business as a client page.
+
+    A page no business portfolio owns (no ``business`` key) is confirmed on
+    its kind alone: the platform exposes no relation between such a page and
+    an ad account to bind it with. A ``business`` key without a numeric id is
+    malformed and refused, never read as "no business".
+
+    The allowed accounts' businesses are read once and serve both the owner
+    comparison and the ``client_pages`` walk, so an account without a
+    business (never cached) costs one read per call, not two.
+    """
+    if "business" not in body:
+        return True
+    owner = _ref_id(body.get("business"))
+    if owner is None:
+        return False
+    businesses = await _allowed_businesses(client, allowed)
+    if owner in businesses:
+        return True
+    if await _listed_under_allowed(client, ("promote_pages",), page, allowed):
+        return True
+    for business in businesses:
+        if await _listed(client, business, "client_pages", page):
             return True
     return False
 
@@ -440,13 +503,46 @@ async def _owner_instagram(
     return await _listed_under_allowed(client, _INSTAGRAM_EDGES, obj_id, allowed)
 
 
-async def _owner_none(
+async def _owner_page(
     client: MetaAdsApiClient,
     obj_id: str,
     body: Mapping[str, Any],
     allowed: frozenset[str],
 ) -> bool:
-    return True
+    return await _page_bound(client, obj_id, body, allowed)
+
+
+async def _owner_form(
+    client: MetaAdsApiClient,
+    obj_id: str,
+    body: Mapping[str, Any],
+    allowed: frozenset[str],
+) -> bool:
+    """The form's page passes the page rule (read, kind and owner).
+
+    A lead form belongs to a page, not to an ad account, so the page it
+    names is what ties it to the allow-list.
+    """
+    page = _ref_id(body.get("page"))
+    if page is None:
+        return False
+    return await _confirm(client, _PAGE, page, allowed)
+
+
+async def _owner_video(
+    client: MetaAdsApiClient,
+    obj_id: str,
+    body: Mapping[str, Any],
+    allowed: frozenset[str],
+) -> bool:
+    """Listed in an allowed account's video library (``advideos``).
+
+    A video's read names no owner. The library can be long, so it is asked
+    for this id alone.
+    """
+    return await _listed_under_allowed(
+        client, ("advideos",), obj_id, allowed, id_filter=True
+    )
 
 
 _OwnerCheck = Callable[
@@ -461,7 +557,9 @@ _OWNER_CHECKS: Mapping[str, _OwnerCheck] = {
     "business": _owner_business,
     "pixel": _owner_pixel,
     "instagram": _owner_instagram,
-    "none": _owner_none,
+    "page": _owner_page,
+    "form": _owner_form,
+    "video": _owner_video,
 }
 
 

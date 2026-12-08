@@ -45,6 +45,25 @@ def test_format_checked_arguments_are_unchecked_ones() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("name", ["page_id", "form_id", "video_id"])
+def test_pages_forms_and_videos_are_confirmed(name: str) -> None:
+    assert name in ID_ARGUMENTS
+    assert name not in UNCHECKED_ID_ARGUMENTS
+    assert name not in FORMAT_CHECKED_ID_ARGUMENTS
+
+
+@pytest.mark.unit
+def test_values_passed_to_the_platform_stay_format_checked() -> None:
+    assert {
+        "cover_video_id",
+        "media_id",
+        "post_id",
+        "product_ids",
+        "excluded_publisher_list_ids",
+    } == FORMAT_CHECKED_ID_ARGUMENTS
+
+
+@pytest.mark.unit
 def test_confirmed_id_arguments_are_single_strings() -> None:
     """A confirmed id takes one value, so its schema must declare one string."""
     declared = {
