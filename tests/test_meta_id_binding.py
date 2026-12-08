@@ -1,97 +1,35 @@
 """Object ids named by a Meta call are bound to the run's ad-account allow-list.
 
 Driven through the real :class:`MetaAdsApiClient` with its HTTP layer
-replaced (``client._http.get``), the same seam ``tests/test_meta_ads_client.py``
-uses, so the reads go through the client's own request path (throttle,
-error mapping) exactly as they do in a tool call.
+replaced; the fakes live in ``tests/_meta_id_binding_fakes.py``. Pages, lead
+forms and videos are covered in ``tests/test_meta_id_binding_pages.py``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from mureo.core.auth_failure import PlatformAuthError
 from mureo.mcp.tools_meta_ads import TOOLS
 from mureo.meta_ads import id_binding
-from mureo.meta_ads.client import MetaAdsApiClient
 from mureo.meta_ads.id_binding import (
     FORMAT_CHECKED_ID_ARGUMENTS,
     IdBindingRefused,
-    clear_id_binding_cache,
-    verify_ids,
 )
-
-_ALLOWED = frozenset({"act_111"})
-_BASE = MetaAdsApiClient.BASE_URL
-_SECRET = "RESPONSE-MARKER-5eed"
-
-Route = Any  # a body, an error status, or a callable taking the query params
-
-
-def _resp(body: Any, status: int = 200) -> MagicMock:
-    mock_resp = MagicMock()
-    mock_resp.status_code = status
-    mock_resp.headers = {}
-    mock_resp.text = _SECRET
-    mock_resp.json.return_value = body
-    return mock_resp
-
-
-_FAIL = object()
-_AUTH_FAIL = object()  # the platform refuses the credential, not the request
-_ME_OK = {"id": "42"}  # the credential probe succeeds
-
-
-def _denied(status: int) -> dict[str, Any]:
-    """The error shape the platform uses when a token may not read one object."""
-    return {
-        "status": status,
-        "body": {"error": {"type": "OAuthException", "code": 200, "message": _SECRET}},
-    }
-
-
-def _client(routes: dict[str, Route]) -> tuple[MetaAdsApiClient, list[tuple]]:
-    """A client whose GETs are answered from ``routes`` (path -> body)."""
-    client = MetaAdsApiClient("token", "act_111")
-    calls: list[tuple] = []
-
-    async def fake_get(url: str, params: Any = None, **_: Any) -> MagicMock:
-        path = url[len(_BASE) :]
-        calls.append((path, dict(params or {})))
-        route = routes.get(path)
-        if route is _AUTH_FAIL:
-            return _resp({"error": {"message": _SECRET, "code": 190}}, 400)
-        if isinstance(route, dict) and "status" in route:
-            return _resp(route["body"], route["status"])
-        if route is None or route is _FAIL:
-            return _resp({"error": {"message": _SECRET, "code": 100}}, 400)
-        if callable(route):
-            route = route(params or {})
-        return _resp(route)
-
-    client._http = MagicMock()
-    client._http.get = AsyncMock(side_effect=fake_get)
-    return client, calls
-
-
-@pytest.fixture(autouse=True)
-def _fresh_cache() -> Iterator[None]:
-    clear_id_binding_cache()
-    yield
-    clear_id_binding_cache()
-
-
-async def _verify(
-    client: MetaAdsApiClient,
-    arguments: dict[str, Any],
-    allowed: frozenset[str] = _ALLOWED,
-) -> None:
-    await verify_ids(client, arguments, allowed_account_ids=allowed)
-
+from tests._meta_id_binding_fakes import AUTH_FAIL as _AUTH_FAIL
+from tests._meta_id_binding_fakes import FAIL as _FAIL
+from tests._meta_id_binding_fakes import ME_OK as _ME_OK
+from tests._meta_id_binding_fakes import SECRET as _SECRET
+from tests._meta_id_binding_fakes import business as _business
+from tests._meta_id_binding_fakes import denied as _denied
+from tests._meta_id_binding_fakes import (  # noqa: F401 — a fixture
+    fresh_id_binding_cache,
+)
+from tests._meta_id_binding_fakes import make_client as _client
+from tests._meta_id_binding_fakes import pages as _pages
+from tests._meta_id_binding_fakes import verify as _verify
 
 # ---------------------------------------------------------------------------
 # Account-owned objects: kind key + account_id
@@ -224,10 +162,6 @@ class TestAccountComparison:
 # ---------------------------------------------------------------------------
 # Business-owned objects
 # ---------------------------------------------------------------------------
-
-
-def _business(biz: str | None) -> dict[str, Any]:
-    return {"id": "act_111"} if biz is None else {"business": {"id": biz}}
 
 
 @pytest.mark.unit
@@ -437,23 +371,6 @@ class TestStudyAndBusiness:
 # ---------------------------------------------------------------------------
 
 
-def _pages(*pages: list[str]) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """A paged listing: page N carries cursor ``cN`` to page N+1."""
-
-    def answer(params: dict[str, Any]) -> dict[str, Any]:
-        after = params.get("after")
-        index = 0 if after is None else int(after[1:])
-        body: dict[str, Any] = {"data": [{"id": i} for i in pages[index]]}
-        if index + 1 < len(pages):
-            body["paging"] = {
-                "cursors": {"after": f"c{index + 1}"},
-                "next": "https://graph.facebook.com/next",
-            }
-        return body
-
-    return answer
-
-
 @pytest.mark.unit
 @pytest.mark.asyncio
 class TestPixel:
@@ -520,20 +437,6 @@ class TestInstagram:
         )
         with pytest.raises(IdBindingRefused):
             await _verify(client, {"ig_user_id": "888"})
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-class TestForm:
-    async def test_kind_only(self) -> None:
-        client, calls = _client({"/222": {"questions": []}})
-        await _verify(client, {"form_id": "222"})
-        assert calls == [("/222", {"fields": "questions"})]
-
-    async def test_not_a_form_refused(self) -> None:
-        client, _ = _client({"/222": {"id": "222", "name": "a catalog"}})
-        with pytest.raises(IdBindingRefused):
-            await _verify(client, {"form_id": "222"})
 
 
 # ---------------------------------------------------------------------------
@@ -657,10 +560,32 @@ async def test_list_given_to_single_value_argument_refused(name: str) -> None:
 class TestListedPagePostId:
     """``post_id`` may be the ``<page_id>_<post_id>`` id the post listing returns."""
 
-    async def test_listed_id_of_the_page_accepted_without_request(self) -> None:
-        client, calls = _client({})
+    async def test_listed_id_of_the_page_accepted_with_the_page_confirmed(
+        self,
+    ) -> None:
+        client, calls = _client(
+            {
+                "/111": {"fan_count": 3, "business": {"id": "900"}},
+                "/act_111": _business("900"),
+            }
+        )
         await _verify(client, {"page_id": "111", "post_id": "111_222"})
-        assert calls == []
+        assert calls == [
+            ("/111", {"fields": "fan_count,business{id}"}),
+            ("/act_111", {"fields": "business"}),
+        ]
+
+    async def test_listed_id_of_an_unbound_page_refused(self) -> None:
+        client, _ = _client(
+            {
+                "/111": {"fan_count": 3, "business": {"id": "123"}},
+                "/act_111": _business("900"),
+                "/act_111/promote_pages": _pages([]),
+                "/900/client_pages": _pages([]),
+            }
+        )
+        with pytest.raises(IdBindingRefused, match="page_id '111'"):
+            await _verify(client, {"page_id": "111", "post_id": "111_222"})
 
     async def test_listed_id_of_another_page_refused(self) -> None:
         client, calls = _client({})
