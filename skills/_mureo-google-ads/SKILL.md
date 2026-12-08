@@ -61,90 +61,91 @@ immediate request but is not remembered.
 | 5 | `google_ads_campaigns_update_status` | Campaign | Write | Change campaign status |
 | 6 | `google_ads_campaigns_diagnose` | Campaign | Read | Diagnose delivery issues |
 | 7 | `google_ads_ad_groups_list` | Ad Group | Read | List ad groups |
-| 8 | `google_ads_ad_groups_create` | Ad Group | Write | Create an ad group |
-| 9 | `google_ads_ad_groups_update` | Ad Group | Write | Update ad group settings |
-| 10 | `google_ads_ads_list` | Ad | Read | List ads |
-| 11 | `google_ads_ads_create` | Ad | Write | Create an RSA ad |
-| 12 | `google_ads_ads_update` | Ad | Write | Update ad content |
-| 13 | `google_ads_ads_update_status` | Ad | Write | Change ad status |
-| 14 | `google_ads_ads_policy_details` | Ad | Read | Get ad policy approval details |
-| 15 | `google_ads_keywords_list` | Keyword | Read | List keywords |
-| 16 | `google_ads_keywords_add` | Keyword | Write | Add keywords |
-| 17 | `google_ads_keywords_remove` | Keyword | Write | Remove a keyword |
-| 18 | `google_ads_keywords_suggest` | Keyword | Read | Suggest keywords via Keyword Planner |
-| 19 | `google_ads_keywords_diagnose` | Keyword | Read | Diagnose keyword quality scores |
-| 20 | `google_ads_keywords_pause` | Keyword | Write | Pause a keyword |
-| 21 | `google_ads_keywords_audit` | Keyword | Read | Audit keyword performance and quality |
-| 22 | `google_ads_keywords_cross_adgroup_duplicates` | Keyword | Read | Find duplicate keywords across ad groups |
-| 23 | `google_ads_negative_keywords_list` | Negative KW | Read | List negative keywords |
-| 24 | `google_ads_negative_keywords_add` | Negative KW | Write | Add negative keywords to a campaign |
-| 25 | `google_ads_negative_keywords_remove` | Negative KW | Write | Remove a negative keyword |
-| 26 | `google_ads_negative_keywords_add_to_ad_group` | Negative KW | Write | Add negative keywords to an ad group |
-| 27 | `google_ads_negative_keywords_suggest` | Negative KW | Read | Suggest negative keywords from search terms |
-| 28 | `google_ads_budget_get` | Budget | Read | Get campaign budget |
-| 29 | `google_ads_budget_update` | Budget | Write | Update daily budget |
-| 30 | `google_ads_budget_create` | Budget | Write | Create a new campaign budget |
-| 31 | `google_ads_accounts_list` | Account | Read | List accessible Google Ads accounts |
-| 32 | `google_ads_search_terms_report` | Search Terms | Read | Search terms report |
-| 33 | `google_ads_search_terms_review` | Search Terms | Read | Review search terms with rule-based scoring |
-| 34 | `google_ads_search_terms_analyze` | Search Terms | Read | Analyze search terms with intent classification |
-| 35 | `google_ads_sitelinks_list` | Extension | Read | List sitelink extensions |
-| 36 | `google_ads_sitelinks_create` | Extension | Write | Create a sitelink extension |
-| 37 | `google_ads_sitelinks_remove` | Extension | Write | Remove a sitelink extension |
-| 38 | `google_ads_callouts_list` | Extension | Read | List callout extensions |
-| 39 | `google_ads_callouts_create` | Extension | Write | Create a callout extension |
-| 40 | `google_ads_callouts_remove` | Extension | Write | Remove a callout extension |
-| 41 | `google_ads_conversions_list` | Conversion | Read | List conversion actions |
-| 42 | `google_ads_conversions_get` | Conversion | Read | Get conversion action details |
-| 43 | `google_ads_conversions_performance` | Conversion | Read | Get conversion performance metrics |
-| 44 | `google_ads_conversions_create` | Conversion | Write | Create a conversion action |
-| 45 | `google_ads_conversions_update` | Conversion | Write | Update a conversion action |
-| 46 | `google_ads_conversions_remove` | Conversion | Write | Remove a conversion action |
-| 47 | `google_ads_conversions_tag` | Conversion | Read | Get conversion tracking tag snippet |
-| 48 | `google_ads_recommendations_list` | Targeting | Read | List optimization recommendations |
-| 49 | `google_ads_recommendations_apply` | Targeting | Write | Apply an optimization recommendation |
-| 50 | `google_ads_device_targeting_get` | Targeting | Read | Get device targeting settings |
-| 51 | `google_ads_device_targeting_set` | Targeting | Write | Set device targeting bid adjustments |
-| 52 | `google_ads_bid_adjustments_get` | Targeting | Read | Get bid adjustment settings |
-| 53 | `google_ads_bid_adjustments_update` | Targeting | Write | Update bid adjustments |
-| 54 | `google_ads_location_targeting_list` | Targeting | Read | List location targeting criteria |
-| 55 | `google_ads_location_targeting_update` | Targeting | Write | Update location targeting |
-| 56 | `google_ads_schedule_targeting_list` | Targeting | Read | List ad schedule targeting |
-| 57 | `google_ads_schedule_targeting_update` | Targeting | Write | Update ad schedule targeting |
-| 58 | `google_ads_change_history_list` | Targeting | Read | List account change history |
-| 59 | `google_ads_performance_report` | Analysis | Read | Performance report |
-| 60 | `google_ads_performance_analyze` | Analysis | Read | Analyze performance trends and anomalies |
-| 61 | `google_ads_cost_increase_investigate` | Analysis | Read | Investigate sudden cost increases |
-| 62 | `google_ads_health_check_all` | Analysis | Read | Comprehensive account health check |
-| 63 | `google_ads_ad_performance_compare` | Analysis | Read | Compare ad performance across variants |
-| 64 | `google_ads_ad_performance_report` | Analysis | Read | Detailed ad-level performance report |
-| 65 | `google_ads_network_performance_report` | Analysis | Read | Network-level performance breakdown |
-| 66 | `google_ads_budget_efficiency` | Analysis | Read | Analyze budget utilization efficiency |
-| 67 | `google_ads_budget_reallocation` | Analysis | Read | Suggest budget reallocation across campaigns |
-| 68 | `google_ads_auction_insights_get` | Analysis | Read | Get auction insights (competitor analysis) |
-| 69 | `google_ads_auction_insights_analyze` | Analysis | Read | Auction insights analysis |
-| 70 | `google_ads_rsa_assets_analyze` | Analysis | Read | Analyze RSA asset performance |
-| 71 | `google_ads_rsa_assets_audit` | Analysis | Read | Audit RSA assets for best practices |
-| 72 | `google_ads_cpc_detect_trend` | Analysis | Read | Detect CPC trend direction |
-| 73 | `google_ads_device_analyze` | Analysis | Read | Device performance analysis |
-| 74 | `google_ads_btob_optimizations` | B2B | Read | Get B2B-specific optimization suggestions |
-| 75 | `google_ads_landing_page_analyze` | Creative | Read | Analyze landing page relevance and quality |
-| 76 | `google_ads_creative_research` | Creative | Read | Research competitive creative strategies |
-| 77 | `google_ads_monitoring_delivery_goal` | Monitoring | Read | Monitor campaign delivery against goals |
-| 78 | `google_ads_monitoring_cpa_goal` | Monitoring | Read | Monitor CPA against target goals |
-| 79 | `google_ads_monitoring_cv_goal` | Monitoring | Read | Monitor conversion volume against goals |
-| 80 | `google_ads_monitoring_zero_conversions` | Monitoring | Read | Detect campaigns with zero conversions |
-| 81 | `google_ads_capture_screenshot` | Capture | Read | Capture a screenshot of a URL |
-| 82 | `google_ads_assets_upload_image` | Asset | Write | Upload image as Google Ads asset |
-| 83 | `google_ads_ads_create_display` | Ad | Write | Create an RDA (responsive display ad); image files are uploaded automatically |
-| 84 | `google_ads_demographic_targeting_list` | Targeting | Read | List demographic criteria (age/gender/parental status/income) |
-| 85 | `google_ads_audience_targeting_list` | Targeting | Read | List audience criteria (user lists, interests, custom/combined audiences) |
-| 86 | `google_ads_image_assets_list` | Asset | Read | List image assets with names and dimensions |
-| 87 | `google_ads_negative_placements_list` | Negative Placement | Read | List excluded websites / apps / app categories (campaign + ad group) |
-| 88 | `google_ads_negative_placements_add` | Negative Placement | Write | Exclude websites / apps / app categories (batch, one revertible unit) |
-| 89 | `google_ads_negative_placements_remove` | Negative Placement | Write | Lift exclusions by criterion_id (batch) |
-| 90 | `google_ads_asset_group_assets_list` | Performance Max | Read | List the headlines / long headlines / descriptions linked to a P-MAX asset group |
-| 91 | `google_ads_asset_group_assets_replace` | Performance Max | Write | Swap one P-MAX headline / long headline / description for new text |
+| 8 | `google_ads_ad_groups_get` | Ad Group | Read | Get one ad group by ID |
+| 9 | `google_ads_ad_groups_create` | Ad Group | Write | Create an ad group |
+| 10 | `google_ads_ad_groups_update` | Ad Group | Write | Update ad group settings |
+| 11 | `google_ads_ads_list` | Ad | Read | List ads |
+| 12 | `google_ads_ads_create` | Ad | Write | Create an RSA ad |
+| 13 | `google_ads_ads_update` | Ad | Write | Update ad content |
+| 14 | `google_ads_ads_update_status` | Ad | Write | Change ad status |
+| 15 | `google_ads_ads_policy_details` | Ad | Read | Get ad policy approval details |
+| 16 | `google_ads_keywords_list` | Keyword | Read | List keywords |
+| 17 | `google_ads_keywords_add` | Keyword | Write | Add keywords |
+| 18 | `google_ads_keywords_remove` | Keyword | Write | Remove a keyword |
+| 19 | `google_ads_keywords_suggest` | Keyword | Read | Suggest keywords via Keyword Planner |
+| 20 | `google_ads_keywords_diagnose` | Keyword | Read | Diagnose keyword quality scores |
+| 21 | `google_ads_keywords_pause` | Keyword | Write | Pause a keyword |
+| 22 | `google_ads_keywords_audit` | Keyword | Read | Audit keyword performance and quality |
+| 23 | `google_ads_keywords_cross_adgroup_duplicates` | Keyword | Read | Find duplicate keywords across ad groups |
+| 24 | `google_ads_negative_keywords_list` | Negative KW | Read | List negative keywords |
+| 25 | `google_ads_negative_keywords_add` | Negative KW | Write | Add negative keywords to a campaign |
+| 26 | `google_ads_negative_keywords_remove` | Negative KW | Write | Remove a negative keyword |
+| 27 | `google_ads_negative_keywords_add_to_ad_group` | Negative KW | Write | Add negative keywords to an ad group |
+| 28 | `google_ads_negative_keywords_suggest` | Negative KW | Read | Suggest negative keywords from search terms |
+| 29 | `google_ads_budget_get` | Budget | Read | Get campaign budget |
+| 30 | `google_ads_budget_update` | Budget | Write | Update daily budget |
+| 31 | `google_ads_budget_create` | Budget | Write | Create a new campaign budget |
+| 32 | `google_ads_accounts_list` | Account | Read | List accessible Google Ads accounts |
+| 33 | `google_ads_search_terms_report` | Search Terms | Read | Search terms report |
+| 34 | `google_ads_search_terms_review` | Search Terms | Read | Review search terms with rule-based scoring |
+| 35 | `google_ads_search_terms_analyze` | Search Terms | Read | Analyze search terms with intent classification |
+| 36 | `google_ads_sitelinks_list` | Extension | Read | List sitelink extensions |
+| 37 | `google_ads_sitelinks_create` | Extension | Write | Create a sitelink extension |
+| 38 | `google_ads_sitelinks_remove` | Extension | Write | Remove a sitelink extension |
+| 39 | `google_ads_callouts_list` | Extension | Read | List callout extensions |
+| 40 | `google_ads_callouts_create` | Extension | Write | Create a callout extension |
+| 41 | `google_ads_callouts_remove` | Extension | Write | Remove a callout extension |
+| 42 | `google_ads_conversions_list` | Conversion | Read | List conversion actions |
+| 43 | `google_ads_conversions_get` | Conversion | Read | Get conversion action details |
+| 44 | `google_ads_conversions_performance` | Conversion | Read | Get conversion performance metrics |
+| 45 | `google_ads_conversions_create` | Conversion | Write | Create a conversion action |
+| 46 | `google_ads_conversions_update` | Conversion | Write | Update a conversion action |
+| 47 | `google_ads_conversions_remove` | Conversion | Write | Remove a conversion action |
+| 48 | `google_ads_conversions_tag` | Conversion | Read | Get conversion tracking tag snippet |
+| 49 | `google_ads_recommendations_list` | Targeting | Read | List optimization recommendations |
+| 50 | `google_ads_recommendations_apply` | Targeting | Write | Apply an optimization recommendation |
+| 51 | `google_ads_device_targeting_get` | Targeting | Read | Get device targeting settings |
+| 52 | `google_ads_device_targeting_set` | Targeting | Write | Set device targeting bid adjustments |
+| 53 | `google_ads_bid_adjustments_get` | Targeting | Read | Get bid adjustment settings |
+| 54 | `google_ads_bid_adjustments_update` | Targeting | Write | Update bid adjustments |
+| 55 | `google_ads_location_targeting_list` | Targeting | Read | List location targeting criteria |
+| 56 | `google_ads_location_targeting_update` | Targeting | Write | Update location targeting |
+| 57 | `google_ads_schedule_targeting_list` | Targeting | Read | List ad schedule targeting |
+| 58 | `google_ads_schedule_targeting_update` | Targeting | Write | Update ad schedule targeting |
+| 59 | `google_ads_change_history_list` | Targeting | Read | List account change history |
+| 60 | `google_ads_performance_report` | Analysis | Read | Performance report |
+| 61 | `google_ads_performance_analyze` | Analysis | Read | Analyze performance trends and anomalies |
+| 62 | `google_ads_cost_increase_investigate` | Analysis | Read | Investigate sudden cost increases |
+| 63 | `google_ads_health_check_all` | Analysis | Read | Comprehensive account health check |
+| 64 | `google_ads_ad_performance_compare` | Analysis | Read | Compare ad performance across variants |
+| 65 | `google_ads_ad_performance_report` | Analysis | Read | Detailed ad-level performance report |
+| 66 | `google_ads_network_performance_report` | Analysis | Read | Network-level performance breakdown |
+| 67 | `google_ads_budget_efficiency` | Analysis | Read | Analyze budget utilization efficiency |
+| 68 | `google_ads_budget_reallocation` | Analysis | Read | Suggest budget reallocation across campaigns |
+| 69 | `google_ads_auction_insights_get` | Analysis | Read | Get auction insights (competitor analysis) |
+| 70 | `google_ads_auction_insights_analyze` | Analysis | Read | Auction insights analysis |
+| 71 | `google_ads_rsa_assets_analyze` | Analysis | Read | Analyze RSA asset performance |
+| 72 | `google_ads_rsa_assets_audit` | Analysis | Read | Audit RSA assets for best practices |
+| 73 | `google_ads_cpc_detect_trend` | Analysis | Read | Detect CPC trend direction |
+| 74 | `google_ads_device_analyze` | Analysis | Read | Device performance analysis |
+| 75 | `google_ads_btob_optimizations` | B2B | Read | Get B2B-specific optimization suggestions |
+| 76 | `google_ads_landing_page_analyze` | Creative | Read | Analyze landing page relevance and quality |
+| 77 | `google_ads_creative_research` | Creative | Read | Research competitive creative strategies |
+| 78 | `google_ads_monitoring_delivery_goal` | Monitoring | Read | Monitor campaign delivery against goals |
+| 79 | `google_ads_monitoring_cpa_goal` | Monitoring | Read | Monitor CPA against target goals |
+| 80 | `google_ads_monitoring_cv_goal` | Monitoring | Read | Monitor conversion volume against goals |
+| 81 | `google_ads_monitoring_zero_conversions` | Monitoring | Read | Detect campaigns with zero conversions |
+| 82 | `google_ads_capture_screenshot` | Capture | Read | Capture a screenshot of a URL |
+| 83 | `google_ads_assets_upload_image` | Asset | Write | Upload image as Google Ads asset |
+| 84 | `google_ads_ads_create_display` | Ad | Write | Create an RDA (responsive display ad); image files are uploaded automatically |
+| 85 | `google_ads_demographic_targeting_list` | Targeting | Read | List demographic criteria (age/gender/parental status/income) |
+| 86 | `google_ads_audience_targeting_list` | Targeting | Read | List audience criteria (user lists, interests, custom/combined audiences) |
+| 87 | `google_ads_image_assets_list` | Asset | Read | List image assets with names and dimensions |
+| 88 | `google_ads_negative_placements_list` | Negative Placement | Read | List excluded websites / apps / app categories (campaign + ad group) |
+| 89 | `google_ads_negative_placements_add` | Negative Placement | Write | Exclude websites / apps / app categories (batch, one revertible unit) |
+| 90 | `google_ads_negative_placements_remove` | Negative Placement | Write | Lift exclusions by criterion_id (batch) |
+| 91 | `google_ads_asset_group_assets_list` | Performance Max | Read | List the headlines / long headlines / descriptions linked to a P-MAX asset group |
+| 92 | `google_ads_asset_group_assets_replace` | Performance Max | Write | Swap one P-MAX headline / long headline / description for new text |
 
 ## API Resources
 
@@ -192,6 +193,11 @@ immediate request but is not remembered.
   ```
   Required: customer_id (string)
   Optional: campaign_id (string), status_filter (string)
+  ```
+
+- `get` -- Get one ad group by ID. Returns the same row `list` returns, or `null` when no ad group has that ID.
+  ```
+  Required: customer_id, ad_group_id (string)
   ```
 
 - `create` -- Create an ad group within a campaign. **Requires user confirmation.**

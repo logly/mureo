@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **`google_ads_ad_groups_get` reads one Google Ads ad group by id** (#1074). Before, the only way to look at a single ad group was to list every ad group in the account or campaign and search the result. The tool takes `ad_group_id` (and the usual optional `customer_id`) and returns the same row `google_ads_ad_groups_list` returns, built from the same GAQL field list and the same mapper so the two cannot drift: `id`, `name`, `status`, `campaign_id`, `cpc_bid_micros`, `campaign_name` and `campaign_status`; the `google_ads_ad_groups_list` description now names these same fields instead of `type` and `ad_rotation_mode`, which it never returned. An id with no ad group returns `null`, as `google_ads_campaigns_get` does for a campaign; a non-numeric id is refused before any request. In BYOD mode the tool reads the imported ad-group CSV. See "Ad Groups" in `docs/mcp-server.md`.
+
 ### Fixed
 
 - **`meta_ads_page_posts_boost` takes the post id `meta_ads_page_posts_list` returns** (#1071). The listing returns each post id in the Graph API's `<page_id>_<post_id>` form, and the boost joined the page id to it again, so the ad was created with `<page_id>_<page_id>_<post_id>` as its `object_story_id` and the platform refused it; under an ad-account allow-list the id was refused earlier as `post_id must be a numeric id.` `post_id` is now accepted bare or in the listed form, and a listed id whose page part is not the call's `page_id` is refused before any request. The rule is `own_post_id` in `mureo/meta_ads/_page_posts.py`, used by both `boost_post` and the `post_id` format check in `mureo/meta_ads/id_binding.py`. See "Meta Ads" in `docs/mcp-server.md`.

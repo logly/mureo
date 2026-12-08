@@ -57,10 +57,10 @@ class TestListTools:
     """Verify list_tools returns the correct tool definitions."""
 
     async def test_list_tools_returns_all_tools(self) -> None:
-        """list_tools returns all tools (Google Ads 92 + Meta Ads 90 + Search Console 10
+        """list_tools returns all tools (Google Ads 93 + Meta Ads 90 + Search Console 10
         + Rollback 2 + Batch 3 + Change Import 1 + Analysis 5 + Mureo Context 16
         + Analytics Registry 2 + Learning 2 + Learning pre-flight 1
-        + Creative Studio 5 = 229).
+        + Creative Studio 5 = 230).
 
         Mureo Context is 16 since #638 added
         mureo_state_platform_not_collected_set, #661 added its
@@ -100,7 +100,7 @@ class TestListTools:
         _create, conversion_events_list / _create, conversions_report)."""
         mod = _import_server_module()
         tools = await mod.handle_list_tools()
-        assert len(tools) == 270
+        assert len(tools) == 271
 
     async def test_list_tools_contains_google_and_meta(self) -> None:
         """Google Ads and Meta Ads tools are included."""
