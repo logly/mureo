@@ -22,6 +22,8 @@
 
 _お手元のPCで完結。戦略に基づく。安全に運用。_
 
+「先週CPAが上がったのはなぜ？」とふつうの言葉で聞くと、mureo が自分のアカウントのデータから答えて直し方を提案します。承認するまで何も変えません。
+
 <p align="center">
   <img src="docs/img/daily-check-demo.ja.gif" width="800" alt="Claude Code での /daily-check の実行。コマンドが入力され、7日間のキャンペーン表が埋まり、新規獲得 B が CPA 目標に接近していると判定され、入札上限を ¥520 から ¥470 へ下げる案が rollback ready の状態で提示され、観測期限7日後として action_log に記録される">
 </p>

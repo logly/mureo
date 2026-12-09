@@ -22,6 +22,8 @@
 
 _Local-first. Strategy-grounded. Safety-gated._
 
+Ask "Why did CPA go up last week?" in plain words. mureo answers from your own account data, proposes a fix, and changes nothing until you approve it.
+
 <p align="center">
   <img src="docs/img/daily-check-demo.gif" width="800" alt="A /daily-check run in Claude Code: the command is typed, a 7-day campaign table fills in, Prospecting B is flagged as approaching its CPA target, a bid-cap change from 520 to 470 is proposed with rollback ready, and the action is written to action_log with a 7-day observation window">
 </p>
