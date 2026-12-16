@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **`mureo upgrade` rewrites the installed credential-guard hooks from the release it just installed.** The post-upgrade refresh ran in the process that started the upgrade, which had imported the guard templates before pip replaced the package, so `~/.claude/settings.json` and `~/.codex/hooks.json` were rewritten with the previous release's hooks, and a release that changed the guard reached an installed hook only on the following `mureo upgrade` or `mureo setup <host> --skip-auth`. The hooks are now rewritten by a new Python process of the same venv, which imports the installed package. That process drops the working directory from its import path before importing anything, so a `mureo` package or a module named like a dependency in the directory `mureo upgrade` is run from is not imported. What gets refreshed is unchanged: only a config that already carries a tagged mureo hook, other hooks are kept, and a refresh that fails is reported on stderr without failing the upgrade. An install made before this release still runs the old refresh on its first `mureo upgrade`; run `mureo upgrade` once more, or `mureo setup claude-code --skip-auth` (`mureo setup codex --skip-auth` for Codex), to pick up a changed guard. See "Maintenance Commands" in `docs/cli.md`.
+
 ## [0.53.0] - 2026-12-08
 
 ### Added

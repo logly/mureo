@@ -34,6 +34,10 @@ Design contract
   (no capture) so progress and error context reach the operator.
 - pip's exit code is propagated as the CLI exit code, enabling
   automation scripts to retry / branch on the result.
+- After a successful install the credential-guard hooks are rewritten by a
+  new interpreter (``sys.executable -c``): this process still holds the
+  modules it imported before pip replaced them, so it would write the
+  previous release's hooks.
 """
 
 from __future__ import annotations
@@ -420,6 +424,10 @@ def _refresh_credential_guard() -> None:
     surfaces where a tagged hook already exists, so an upgrade never
     (re)installs the guard someone deliberately removed. Best-effort: a
     failure is reported but never fails the upgrade.
+
+    Writes the guard templates this process has imported, so it has to run
+    in an interpreter started after pip replaced the package;
+    ``_refresh_credential_guard_in_new_interpreter`` starts one.
     """
     surfaces: list[tuple[Path, Callable[[], Path | None]]] = [
         (Path.home() / ".claude" / "settings.json", install_credential_guard),
@@ -439,6 +447,55 @@ def _refresh_credential_guard() -> None:
             )
 
 
+# The program ``_refresh_credential_guard_in_new_interpreter`` hands to the new
+# interpreter. ``-c`` puts the working directory on ``sys.path`` as a leading
+# ``""`` entry; it is removed before the first import that is not built in, so
+# a ``mureo`` package or a module named like a dependency in the directory
+# ``mureo upgrade`` is run from is never imported. ``-P`` does this only from
+# Python 3.11, and ``-I`` would also drop the user site-packages a
+# ``pip install --user`` install lives in. The process of the release installed
+# before the upgrade runs this text against the release installed after it
+# (older or newer), so ``_refresh_credential_guard`` must keep its name and its
+# no-argument call.
+_GUARD_REFRESH_PROGRAM = (
+    "import sys\n"
+    'if sys.path[:1] == [""]:\n'
+    "    del sys.path[0]\n"
+    "from mureo.cli.upgrade_cmd import _refresh_credential_guard\n"
+    "_refresh_credential_guard()\n"
+)
+
+
+def _refresh_credential_guard_in_new_interpreter() -> None:
+    """Upgrade installed credential-guard hooks with the code pip just installed.
+
+    This process imported the guard templates before pip replaced the
+    package, so refreshing here would rewrite the hooks with the previous
+    release's templates. A new interpreter of this venv imports the installed
+    package instead and does the refresh; its messages go straight to the
+    terminal. Best-effort: an interpreter that cannot be started or exits
+    non-zero is reported but never fails the upgrade.
+    """
+    try:
+        # The environment is inherited as is: the refresh resolves the same
+        # home directory and prints to the same terminal as this process.
+        rc = subprocess.run(
+            [sys.executable, "-c", _GUARD_REFRESH_PROGRAM],
+            stdin=subprocess.DEVNULL,
+            check=False,
+        ).returncode
+        failure = f"exit code {rc}"
+    except OSError as exc:
+        rc = 1
+        failure = type(exc).__name__
+    if rc != 0:
+        typer.echo(
+            f"Credential-guard refresh skipped ({failure}); "
+            "re-run `mureo configure` to update it.",
+            err=True,
+        )
+
+
 def _post_upgrade_refresh() -> None:
     """Make a successful upgrade actually take effect.
 
@@ -452,7 +509,7 @@ def _post_upgrade_refresh() -> None:
     """
     _refresh_deployed_skills()
     _refresh_native_skills()
-    _refresh_credential_guard()
+    _refresh_credential_guard_in_new_interpreter()
     _restart_managed_service()
     _report_skill_freshness()
 
