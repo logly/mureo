@@ -447,16 +447,11 @@ def _refresh_credential_guard() -> None:
             )
 
 
-# The program ``_refresh_credential_guard_in_new_interpreter`` hands to the new
-# interpreter. ``-c`` puts the working directory on ``sys.path`` as a leading
-# ``""`` entry; it is removed before the first import that is not built in, so
-# a ``mureo`` package or a module named like a dependency in the directory
-# ``mureo upgrade`` is run from is never imported. ``-P`` does this only from
-# Python 3.11, and ``-I`` would also drop the user site-packages a
-# ``pip install --user`` install lives in. The process of the release installed
-# before the upgrade runs this text against the release installed after it
-# (older or newer), so ``_refresh_credential_guard`` must keep its name and its
-# no-argument call.
+# The program ``_guard_refresh_cmd`` hands to the new interpreter. The process
+# of the release installed before the upgrade runs this text against the
+# release installed after it (older or newer), so ``_refresh_credential_guard``
+# must keep its name and its no-argument call. The ``sys.path`` lines are for
+# Python 3.10; see ``_guard_refresh_cmd``.
 _GUARD_REFRESH_PROGRAM = (
     "import sys\n"
     'if sys.path[:1] == [""]:\n'
@@ -464,6 +459,32 @@ _GUARD_REFRESH_PROGRAM = (
     "from mureo.cli.upgrade_cmd import _refresh_credential_guard\n"
     "_refresh_credential_guard()\n"
 )
+
+# First Python with ``-P`` ("do not prepend the working directory to sys.path").
+_SAFE_PATH_FLAG_SINCE = (3, 11)
+
+
+def _guard_refresh_cmd() -> list[str]:
+    """Return the command that refreshes the guard hooks in a new interpreter.
+
+    ``mureo upgrade`` is run from whatever directory the operator is in, and
+    ``-c`` puts that directory on ``sys.path`` as a leading ``""`` entry, so a
+    ``mureo`` package or a module named like a dependency or a standard
+    library module there would be imported. Keeping it off takes two forms:
+
+    - Python 3.11+: ``-P``. Removing the entry from inside the program is too
+      late there, because Python 3.13+ imports ``linecache`` after adding the
+      entry and before the program's first line.
+    - Python 3.10: no ``-P``; the interpreter imports nothing between adding
+      the entry and running the program, so the program removes the entry
+      before its first import that is not built in.
+
+    ``-I`` is not used: it would also drop the user site-packages a
+    ``pip install --user`` install lives in. ``sys.version_info`` describes
+    the new interpreter too, since it is ``sys.executable``.
+    """
+    safe_path = ["-P"] if sys.version_info >= _SAFE_PATH_FLAG_SINCE else []
+    return [sys.executable, *safe_path, "-c", _GUARD_REFRESH_PROGRAM]
 
 
 def _refresh_credential_guard_in_new_interpreter() -> None:
@@ -480,7 +501,7 @@ def _refresh_credential_guard_in_new_interpreter() -> None:
         # The environment is inherited as is: the refresh resolves the same
         # home directory and prints to the same terminal as this process.
         rc = subprocess.run(
-            [sys.executable, "-c", _GUARD_REFRESH_PROGRAM],
+            _guard_refresh_cmd(),
             stdin=subprocess.DEVNULL,
             check=False,
         ).returncode

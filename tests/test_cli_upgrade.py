@@ -993,7 +993,9 @@ def test_refresh_credential_guard_ignores_modules_in_the_working_directory(
 ) -> None:
     """`mureo upgrade` can be run from any directory, including one that
     holds a ``mureo`` package or a module named like a dependency. The
-    interpreter that performs the refresh must not import from there."""
+    interpreter that performs the refresh must not import from there —
+    neither from its program nor during its own startup (Python 3.13+
+    imports ``linecache`` before the first line of a ``-c`` program)."""
     from mureo import credential_guard
     from mureo.cli import upgrade_cmd
 
@@ -1007,6 +1009,9 @@ def test_refresh_credential_guard_ignores_modules_in_the_working_directory(
         cwd / "mureo" / "cli" / "upgrade_cmd.py",
         cwd / "typer.py",
         cwd / "json.py",
+        cwd / "linecache.py",
+        cwd / "sitecustomize.py",
+        cwd / "usercustomize.py",
     ):
         module.write_text(planted, encoding="utf-8")
     monkeypatch.chdir(cwd)
@@ -1026,13 +1031,16 @@ def test_refresh_credential_guard_runs_this_venvs_interpreter(
     fake_pip: MagicMock,
 ) -> None:
     """The refresh is handed to ``sys.executable`` — the venv pip just
-    upgraded — whatever ``python`` is first on ``PATH``."""
+    upgraded — whatever ``python`` is first on ``PATH``, with ``-P`` on
+    every Python that has it (3.11+)."""
     from mureo.cli import upgrade_cmd
 
     upgrade_cmd._refresh_credential_guard_in_new_interpreter()
 
     fake_pip.assert_called_once()
-    assert fake_pip.call_args.args[0][0] == sys.executable
+    cmd = fake_pip.call_args.args[0]
+    assert cmd[0] == sys.executable
+    assert ("-P" in cmd) == (sys.version_info >= (3, 11))
 
 
 def test_refresh_credential_guard_reports_a_failed_interpreter(
