@@ -4,6 +4,8 @@
 
 - **Python 3.13 and 3.14 are supported.** The package installs and the whole test suite passes on both. CI now runs the suite on 3.10 through 3.14 and the quickstart smoke on 3.10, 3.12 and 3.14, and the trove classifiers list both versions; `tests/test_python_version_support.py` fails when the classifiers, the CI test matrix, the quickstart smoke matrices and the range stated in the docs stop agreeing. No product code changed; one test helper did, because from 3.13 on a logging handler with no lock has to override `handle` (`Handler.handle` enters `self.lock` as a context manager). Python 3.15 is not supported yet: the Google Ads client library mureo depends on publishes no release for it, so `pip install mureo` on 3.15 ends in a dependency-resolution error. The install guide now states the 3.10–3.14 range and says to pick a 3.14 installer. See "Python version policy" in `docs/ABI-stability.md`.
 
+- **The `google-ads` dependency range is `>=32.0,<36`** (was `<33`, #1095). The range now spans every release line that ships the Google Ads API version mureo speaks (v25): an install that already has a 32.x release keeps it, and a fresh install resolves to the newest 35.x. The whole suite, including the GAQL field check against the installed protos, passes with 35.2.0. The library caps the Python version per release, so Python 3.15 becomes installable as soon as a 35.x release admits it, without a new release of mureo. A 36.x line can drop v25, so it stays out of range until it is checked; `tests/test_dependency_floors.py` pins the bounds and fails when the installed release does not ship the API version.
+
 ## [0.53.0] - 2026-12-08
 
 ### Added
