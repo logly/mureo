@@ -9,6 +9,7 @@ session and forwards. The session is dependency-injected.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from pathlib import Path
 
@@ -138,7 +139,7 @@ class TestHandleMcpTool:
     def test_satisfies_mcp_tool_provider_shape(self, tmp_path: Path) -> None:
         b = _bridge(tmp_path)
         assert callable(b.mcp_tools)
-        assert asyncio.iscoroutinefunction(b.handle_mcp_tool)
+        assert inspect.iscoroutinefunction(b.handle_mcp_tool)
 
 
 @pytest.mark.unit

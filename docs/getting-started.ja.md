@@ -12,13 +12,13 @@ mureo のインストールと起動は、**ターミナル**（PC の「コマ�
 - **Windows:** スタートメニューを開き `Terminal`（または `PowerShell`）と入力 → Enter。
 - **Linux:** お使いのターミナルアプリを開く。
 
-mureo には **Python 3.10 以上** が必要です。ターミナルで次を実行:
+mureo には **Python 3.10〜3.14** が必要です。ターミナルで次を実行:
 
 ```bash
 python3 --version
 ```
 
-`Python 3.10.x` 以上が表示されれば準備OK（`pip` は Python に同梱）。**コマンドが見つからない**、または**バージョンが 3.10 未満**の場合は、**<https://www.python.org/downloads/>** から Python をインストール（`pip` も同梱されます）し、ターミナルを開き直してください。後の手順で `pip: command not found` と出る場合は、`pip` の代わりに `python3 -m pip` を使います。
+`Python 3.10.x` から `Python 3.14.x` のどれかが表示されれば準備OK（`pip` は Python に同梱）。**コマンドが見つからない**、または**バージョンが 3.10 未満**の場合は、**<https://www.python.org/downloads/>** から **Python 3.14** をインストール（`pip` も同梱されます）し、ターミナルを開き直してください。ページ上部の大きなダウンロードボタンは最新版で、mureo が未対応の版のことがあるため、その下の一覧から 3.14 を選んでください。**3.15 以上**が表示された場合も、同じ手順で Python 3.14 を入れ、以降の手順はそちらで行います（`pip` の代わりに `python3.14 -m pip`、Windows では `py -3.14 -m pip`）。mureo が依存する Google Ads のクライアントライブラリに Python 3.15 向けのリリースがまだ無く、3.15 では `pip install mureo` が依存関係の解決エラーで終わるためです。後の手順で `pip: command not found` と出る場合は、`pip` の代わりに `python3 -m pip` を使います。
 
 > **セットアップは2通り — どちらか片方でOK。**
 >

@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -126,7 +126,7 @@ jobs:
   #
   # Single Python (3.12) and no coverage: these lanes test import topology and
   # shell behaviour, neither of which differs across the matrix enough to pay
-  # three times for. Both the marker and MUREO_RUN_EXHAUSTIVE_TESTS are
+  # for once per version. Both the marker and MUREO_RUN_EXHAUSTIVE_TESTS are
   # required (see tests/conftest.py), so this job has to ask twice — on
   # purpose, so that a default run cannot drift into these costs by accident.
   test-slow:

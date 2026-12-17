@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Changed
+
+- **Python 3.13 and 3.14 are supported.** The package installs and the whole test suite passes on both. CI now runs the suite on 3.10 through 3.14 and the quickstart smoke on 3.10, 3.12 and 3.14, and the trove classifiers list both versions; `tests/test_python_version_support.py` fails when the classifiers, the CI test matrix, the quickstart smoke matrices and the range stated in the docs stop agreeing. No product code changed; one test helper did, because from 3.13 on a logging handler with no lock has to override `handle` (`Handler.handle` enters `self.lock` as a context manager). Python 3.15 is not supported yet: the Google Ads client library mureo depends on publishes no release for it, so `pip install mureo` on 3.15 ends in a dependency-resolution error. The install guide now states the 3.10–3.14 range and says to pick a 3.14 installer. See "Python version policy" in `docs/ABI-stability.md`.
+
 ## [0.53.0] - 2026-12-08
 
 ### Added

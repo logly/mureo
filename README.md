@@ -55,7 +55,7 @@ mureo ships its own connectors for Google Ads, Meta Ads, and Search Console toda
 
 ## Quick start — see it work in 2 minutes
 
-All you need is Python 3.10+ and [Claude Code](https://claude.com/claude-code) (Cursor, Codex CLI, and Gemini CLI work too — see [Other agents and hosts](#other-agents-and-hosts)). The **demo scenario** runs on synthetic data, so it needs no ad-account credentials, no OAuth, and no sign-up:
+All you need is Python 3.10–3.14 and [Claude Code](https://claude.com/claude-code) (Cursor, Codex CLI, and Gemini CLI work too — see [Other agents and hosts](#other-agents-and-hosts)). The **demo scenario** runs on synthetic data, so it needs no ad-account credentials, no OAuth, and no sign-up:
 
 ```bash
 pip install mureo
@@ -385,7 +385,7 @@ pytest --cov=mureo --cov-report=term-missing  # with coverage
 ruff check mureo/ && black mureo/ && mypy mureo/  # lint & format
 ```
 
-Python 3.10+ required. See [CONTRIBUTING.md](CONTRIBUTING.md) for full development guidelines.
+Python 3.10–3.14 required. See [CONTRIBUTING.md](CONTRIBUTING.md) for full development guidelines.
 
 ## License
 

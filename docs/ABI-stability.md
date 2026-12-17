@@ -686,7 +686,9 @@ reaches 1.0, the pin becomes `mureo>=1,<2`.
 
 ### Python version policy
 
-mureo supports Python 3.10+. Dropping a supported Python version is
+mureo supports Python 3.10 to 3.14, the versions its CI test matrix
+runs. A newer Python is added once every dependency installs on it.
+Dropping a supported Python version is
 a breaking change for plugin authors whose CI matrices target it,
 and will only happen on a major bump.
 

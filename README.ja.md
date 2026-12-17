@@ -55,7 +55,7 @@ mureo は Google 広告、Meta 広告、Search Console の接続と、ChatGPT �
 
 ## クイックスタート（2分で動きを見る）
 
-必要なのは Python 3.10 以上と [Claude Code](https://claude.com/claude-code) だけです（Cursor、Codex CLI、Gemini CLI でも動きます。詳しくは[そのほかのエージェントとホスト](#そのほかのエージェントとホスト)）。**デモシナリオ**は合成データで動くため、広告アカウントの認証情報も、OAuth も、サインアップも要りません。
+必要なのは Python 3.10〜3.14 と [Claude Code](https://claude.com/claude-code) だけです（Cursor、Codex CLI、Gemini CLI でも動きます。詳しくは[そのほかのエージェントとホスト](#そのほかのエージェントとホスト)）。**デモシナリオ**は合成データで動くため、広告アカウントの認証情報も、OAuth も、サインアップも要りません。
 
 ```bash
 pip install mureo
@@ -350,7 +350,7 @@ pytest --cov=mureo --cov-report=term-missing  # カバレッジ付き
 ruff check mureo/ && black mureo/ && mypy mureo/  # lint & format
 ```
 
-Python 3.10以上が必要です。詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
+Python 3.10〜3.14 が必要です。詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 
 ## ライセンス
 

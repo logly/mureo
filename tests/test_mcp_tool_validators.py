@@ -158,7 +158,10 @@ class _ReentrantHandler(logging.Handler):
     ``NullHandler`` has none: ``createLock`` leaves ``lock`` at ``None``, which
     leaves exit nothing to wait on, and ``_at_fork_reinit`` — which ``Handler``
     otherwise calls on ``lock`` unconditionally in a forked child — has nothing
-    to reinitialise.
+    to reinitialise. A handler with no lock also takes over ``handle``: from
+    Python 3.13 ``Handler.handle`` enters ``self.lock`` as a context manager,
+    and ``None`` is not one — ``NullHandler`` overrides ``handle`` for the same
+    reason.
 
     ``lookup`` is the tool it reads. Only a tool nothing has compiled yet takes
     the lock — a cached one is read without it — so a test that emits more than
@@ -176,6 +179,14 @@ class _ReentrantHandler(logging.Handler):
 
     def _at_fork_reinit(self) -> None:
         pass
+
+    def handle(self, record: logging.LogRecord) -> bool | logging.LogRecord:
+        rv = self.filter(record)
+        if isinstance(rv, logging.LogRecord):
+            record = rv
+        if rv:
+            self.emit(record)
+        return rv
 
     def emit(self, record: logging.LogRecord) -> None:
         self._seen.append(f"log:{self._validators.get(self.lookup) is not None}")

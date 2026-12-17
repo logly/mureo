@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import inspect
 import json
 import time
 from typing import TYPE_CHECKING, Any
@@ -234,7 +235,7 @@ class TestOneSessionPerSequence:
         t = _FakeTransport([{"campaigns": []}, {"campaigns": []}])
         b = _bridge(tmp_path, t)
         async with b.batch_dispatch() as dispatch:
-            assert asyncio.iscoroutinefunction(dispatch)
+            assert inspect.iscoroutinefunction(dispatch)
             assert not hasattr(dispatch, "call_tool")
             assert not hasattr(dispatch, "initialize")
             first = await dispatch(_QUERY, {"body": {}})
