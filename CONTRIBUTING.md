@@ -6,7 +6,7 @@ Thank you for your interest in contributing to mureo. This guide covers the deve
 
 ### Prerequisites
 
-- Python 3.10 or later
+- Python 3.10 to 3.14 (the versions the `test` job in CI runs)
 - Git
 - Node.js 20 or later (`node:test` was experimental before 20) — **only**
   to run the browser-asset tests
