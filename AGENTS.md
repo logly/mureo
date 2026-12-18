@@ -580,7 +580,7 @@ These families are not tied to a single ad platform. Tool names are the exact MC
 
 ## Coding Standards
 
-- Python 3.10+
+- Python 3.10 to 3.14 (code must run on every version in the range)
 - PEP 8 compliance
 - Type annotations on all function signatures
 - `frozen=True` on all dataclasses
