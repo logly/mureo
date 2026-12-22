@@ -414,8 +414,11 @@ mureo/
 ├── byod/                # Bring Your Own Data — CSV-backed offline analysis (see BYOD Mode below)
 ├── web/                 # Local `mureo configure` UI — stdlib http.server on 127.0.0.1 (no web framework)
 │   │                    #   web imports cli helper modules by public names; cli imports only the
-│   │                    #   web leaves (instance, service, report_clients) and configure_cmd;
+│   │                    #   web leaves (instance, service, report_clients, codex_mcp, codex_table) and configure_cmd;
 │   │                    #   no web submodule loads server.py unless it needs it (#863)
+│   ├── codex_mcp.py     # ~/.codex/config.toml writer: tagged [mcp_servers.<id>] regions, untagged
+│   │                    #   tables found by header and edited line by line or refused
+│   ├── codex_table.py   # Pure line helpers for an untagged table: span, the "plain" check, env edits
 │   ├── action_result.py # ActionResult + send_result: the one failure mapping of action routes (#864);
 │   │                    #   send_steps: multi-step envelope, 500 + "steps" only when every step failed (#891)
 │   ├── static_assets.py # The files GET /static/<name> may serve (_STATIC_ALLOWLIST) and their
