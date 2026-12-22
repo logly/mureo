@@ -134,6 +134,37 @@ def _claude_mcp(
     )
 
 
+def _codex_bin() -> str | None:
+    """Return the ``codex`` CLI path, or ``None`` if not on PATH."""
+    return shutil.which("codex")
+
+
+def _codex_mcp(
+    *args: str, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run ``codex mcp <args>`` (fixed argv, shell=False) and return it.
+
+    ``timeout`` (seconds) is forwarded to ``subprocess.run``; pass it for
+    subcommands that may stall (``mcp list`` reads each server's auth
+    state) so a hung CLI can't hang an interactive caller. On expiry
+    ``subprocess.run`` raises ``subprocess.TimeoutExpired`` — callers
+    that promise not to raise must catch it. Output is decoded as UTF-8
+    with replacement: the listing echoes every server's paths and
+    arguments, and one undecodable byte there must not break a probe
+    that only reads the JSON structure.
+    """
+    codex_bin = _codex_bin()
+    assert codex_bin is not None  # callers check first  # noqa: S101
+    return subprocess.run(  # noqa: S603 - fixed argv, shell=False
+        [codex_bin, "mcp", *args],
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+
+
 def _redact(text: str, secrets: Mapping[str, str] | None) -> str:
     """Replace every known secret value in ``text`` with ``***``.
 
@@ -327,29 +358,55 @@ def remove_provider_from_claude_settings(
     return RemoveResult(changed=True)
 
 
-def hosted_provider_connectivity(spec: ProviderSpec) -> HostedConnectivity:
+# Host identifiers, the same vocabulary as ``mureo.web.session.SUPPORTED_HOSTS``
+# (repeated here because ``mureo.providers`` must not import ``mureo.web``).
+_HOST_CODE = "claude-code"
+_HOST_CODEX = "codex"
+
+# Upper bound for a connectivity probe (``claude mcp list`` health-checks
+# every endpoint over the network) so an unreachable server can't hang the
+# interactive caller (CLI / confirm request / dashboard status).
+_MCP_LIST_TIMEOUT_S = 15
+
+# ``auth_status`` values of ``codex mcp list --json`` (Codex's
+# ``McpAuthStatus``): a stored credential means the server is usable;
+# ``not_logged_in`` means the browser sign-in has not been finished. Any
+# other value (``unknown``, ``unsupported``, a future one) cannot be read
+# as either, so it maps to ``"unknown"``.
+_CODEX_SIGNED_IN = frozenset({"o_auth", "bearer_token"})
+_CODEX_NOT_LOGGED_IN = "not_logged_in"
+
+
+def hosted_provider_connectivity(
+    spec: ProviderSpec, host: str = _HOST_CODE
+) -> HostedConnectivity:
     """Tri-state connectivity of a ``hosted_http`` provider's connector.
 
-    A ``hosted_http`` provider (Meta) can only be wired through Claude's
-    account-level Connectors, authorised by a one-time browser OAuth.
-    The only programmatic signal is ``claude mcp list`` showing the
-    endpoint URL on a line marked connected (``✓``/``Connected``) and
-    NOT ``Needs authentication`` / ``Failed``.
+    A ``hosted_http`` provider is wired outside mureo's config writes
+    (Meta through Claude's account-level Connectors; TikTok, which
+    supports OAuth dynamic client registration, as a remote MCP the host
+    registers itself), authorised by a one-time browser OAuth. The
+    signal comes from the host's own MCP listing:
+
+    - ``host="codex"``: ``codex mcp list --json`` has an enabled entry
+      whose ``transport.url`` is the endpoint, and its ``auth_status``
+      says a credential is stored.
+    - any other host: ``claude mcp list`` shows the endpoint URL on a
+      line marked connected (``✓``/``Connected``) and NOT ``Needs
+      authentication`` / ``Failed``.
 
     Returns (never raises):
 
-    - ``"connected"`` — the URL is listed in a connected state.
+    - ``"connected"`` — the endpoint is listed in a connected state.
     - ``"not_connected"`` — verification *ran* and the connector is
-      genuinely absent / needs-auth / failed (spec has no URL, or the
-      URL is not in a connected line). The user must still finish the
-      browser setup.
-    - ``"unknown"`` — verification could NOT run, so connectivity is
-      undetermined: the Claude **Code** CLI is absent (e.g. a
-      Desktop-only machine, or it is not on the ``mureo configure``
-      process PATH), ``claude mcp list`` timed out, or it exited
-      non-zero. This is NOT "not connected" — callers must not tell the
-      user their browser login failed; they should offer an explicit
-      "I verified it" path instead.
+      genuinely absent / disabled / needs-auth / failed (or the spec has
+      no URL). The user must still finish the browser setup.
+    - ``"unknown"`` — verification could NOT run or its answer is not
+      readable: the host CLI is absent (e.g. a Desktop-only machine, or
+      it is not on the ``mureo configure`` process PATH), the listing
+      timed out, exited non-zero or is unparsable. This is NOT "not
+      connected" — callers must not tell the user their browser login
+      failed; they should offer an explicit "I verified it" path.
 
     All three states keep the no-strand guarantee: only ``"connected"``
     (or an explicit user affirmation, handled by the caller) may flip
@@ -358,13 +415,17 @@ def hosted_provider_connectivity(spec: ProviderSpec) -> HostedConnectivity:
     url = spec.mcp_server_config.get("url")
     if not url:
         return "not_connected"  # nothing to connect — genuinely absent
+    if host == _HOST_CODEX:
+        return _codex_connectivity(url)
+    return _claude_connectivity(url)
+
+
+def _claude_connectivity(url: str) -> HostedConnectivity:
+    """``claude mcp list`` probe behind :func:`hosted_provider_connectivity`."""
     if _claude_bin() is None:
         return "unknown"  # no Claude Code CLI here ⇒ cannot verify
     try:
-        # `claude mcp list` health-checks every endpoint over the
-        # network; cap it so an unreachable server can't hang the
-        # interactive caller (CLI / confirm request).
-        completed = _claude_mcp("list", timeout=15)
+        completed = _claude_mcp("list", timeout=_MCP_LIST_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
         return "unknown"  # could not determine — not "not connected"
     if completed.returncode != 0:
@@ -390,8 +451,59 @@ def hosted_provider_connectivity(spec: ProviderSpec) -> HostedConnectivity:
     return "not_connected"  # CLI ran, list ok, endpoint simply absent
 
 
-def is_hosted_provider_connected(spec: ProviderSpec) -> bool:
-    """Boolean view of :func:`hosted_provider_connectivity`.
+def _codex_connectivity(url: str) -> HostedConnectivity:
+    """``codex mcp list --json`` probe behind :func:`hosted_provider_connectivity`.
+
+    The JSON form is read instead of the table so the match is on the
+    exact ``transport.url`` and the state on the structured
+    ``auth_status``, not on display text that may change between
+    releases.
+    """
+    if _codex_bin() is None:
+        return "unknown"  # no Codex CLI here ⇒ cannot verify
+    try:
+        completed = _codex_mcp("list", "--json", timeout=_MCP_LIST_TIMEOUT_S)
+    except (subprocess.TimeoutExpired, OSError):
+        return "unknown"  # could not determine — not "not connected"
+    if completed.returncode != 0:
+        return "unknown"
+    try:
+        entries = json.loads(completed.stdout or "")
+    except (ValueError, RecursionError):
+        return "unknown"
+    if not isinstance(entries, list):
+        return "unknown"
+    return _codex_endpoint_state(entries, url)
+
+
+def _codex_endpoint_state(entries: list[Any], url: str) -> HostedConnectivity:
+    """Weigh every ``codex mcp list --json`` entry registered for ``url``.
+
+    The same endpoint can be registered under several names, so the
+    answer depends on all of them, not on the first: any enabled entry
+    with a stored credential makes it ``"connected"``; otherwise an
+    enabled entry whose ``auth_status`` cannot be read makes it
+    ``"unknown"``; otherwise (no entry, only disabled ones, or only
+    ``not_logged_in``) it is ``"not_connected"``. Malformed entries are
+    skipped; a non-string ``auth_status`` counts as unreadable.
+    """
+    unreadable = False
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("enabled") is False:
+            continue  # malformed, or registered but switched off in Codex
+        transport = entry.get("transport")
+        if not isinstance(transport, dict) or transport.get("url") != url:
+            continue
+        auth_status = entry.get("auth_status")
+        if isinstance(auth_status, str) and auth_status in _CODEX_SIGNED_IN:
+            return "connected"
+        if auth_status != _CODEX_NOT_LOGGED_IN:
+            unreadable = True
+    return "unknown" if unreadable else "not_connected"
+
+
+def is_hosted_provider_connected(spec: ProviderSpec, host: str = _HOST_CODE) -> bool:
+    """Boolean view of :func:`hosted_provider_connectivity` for ``host``.
 
     ``True`` only for ``"connected"``. ``"not_connected"`` and
     ``"unknown"`` both map to ``False`` so existing guards
@@ -401,7 +513,7 @@ def is_hosted_provider_connected(spec: ProviderSpec) -> bool:
     from "verified-absent" call ``hosted_provider_connectivity``
     directly.
     """
-    return hosted_provider_connectivity(spec) == "connected"
+    return hosted_provider_connectivity(spec, host) == "connected"
 
 
 def is_provider_installed(

@@ -197,8 +197,9 @@
   // step. Show a simple, host-specific setup card (the same DCR guidance
   // as the dashboard) plus a copy-able endpoint. Advancing is via the
   // outer wizard's Next (no Install button — mureo registers nothing;
-  // the user runs `claude mcp add` / a connector, then /mcp). Handled by
-  // its own branch, so the Meta-only `isHosted` check is left untouched.
+  // the user runs `claude mcp add` + /mcp, `codex mcp add`, or adds a
+  // connector). Handled by its own branch, so the Meta-only `isHosted`
+  // check is left untouched.
   function buildTiktokHostedCard(wrap, state, platform) {
     wrap.innerHTML =
       "<h3>" + MUREO.t("wizard.provider_banner." + platform) + "</h3>";
@@ -213,12 +214,9 @@
     note.textContent = MUREO.t(noteKey);
     note.setAttribute("data-i18n", noteKey);
     wrap.appendChild(note);
-    // The endpoint row is omitted on Codex, where the provider is not wired.
-    if (state.host !== "codex") {
-      wrap.appendChild(
-        window.MUREO_CONNECTOR_ROW.buildEndpointCopyRow(TIKTOK_HOSTED_URL)
-      );
-    }
+    wrap.appendChild(
+      window.MUREO_CONNECTOR_ROW.buildEndpointCopyRow(TIKTOK_HOSTED_URL)
+    );
     return wrap;
   }
 

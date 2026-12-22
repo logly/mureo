@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- **TikTok's official hosted MCP can be set up on Codex.** TikTok supports OAuth dynamic client registration, so Codex registers it itself: `codex mcp add tiktok-ads --url https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer` opens the TikTok for Business sign-in in the browser, and `codex mcp login tiktok-ads` runs it again. When `mureo configure` runs for Codex, the dashboard's TikTok row and the setup wizard's TikTok card now give these steps with a copy-able endpoint (they used to say TikTok was not available on Codex), and the wizard's last step lists TikTok as a remaining step with the Codex command. On Codex, a hosted provider's connected state now comes from Codex's own `codex mcp list --json` instead of Claude Code's listing: it reads connected only when an enabled entry for the endpoint has a stored credential (`auth_status` `o_auth` or `bearer_token`); in every other case, including a missing or failing `codex` command, the dashboard row shows not connected. This applies to Meta as well: on Codex its dashboard row and the switch to the official provider (`set_native_preference`) read Codex's listing, so a Meta connector visible only to Claude Code no longer lets the native Meta tools step aside in the Codex config. Meta's hosted MCP has no dynamic client registration, so its setup on Codex is still shown as not available. `hosted_provider_connectivity` and `is_hosted_provider_connected` in `mureo/providers/config_writer.py` take a `host` argument (default `"claude-code"`, behaviour unchanged), and the dashboard fetches the state again when the host changes. See "TikTok Ads" in `docs/integrations.md`.
+
 ## [0.54.0] - 2026-12-18
 
 ### Changed

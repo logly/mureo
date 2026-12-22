@@ -44,10 +44,10 @@
 
   // Per-hosted-provider setup note key, selected by the running host.
   // Meta is connector-only (its endpoint has no OAuth dynamic client
-  // registration); TikTok DOES support DCR, so on Claude Code it is
-  // registered directly with `claude mcp add` rather than a claude.ai
-  // connector — hence a distinct note set. Missing/unknown host falls
-  // back to the claude-code key.
+  // registration); TikTok DOES support DCR, so Claude Code and Codex
+  // register it directly (`claude mcp add` / `codex mcp add`), not via a
+  // claude.ai connector — hence a distinct note set. Missing/unknown
+  // host falls back to the claude-code key.
   const HOSTED_NOTE_KEYS = {
     "meta-ads-official": {
       "claude-code": "dashboard.provider_hosted_oauth_note",
@@ -399,8 +399,8 @@
 
   // Connected-state for hosted_http providers (account-level Connectors
   // mureo never writes to the config file, so providers_installed always
-  // reports them ✗). Lazily fetched once from /api/providers/hosted-status
-  // and cached; null = not fetched yet.
+  // reports them ✗). Cached as { host, map } from /api/providers/hosted-status
+  // (the host's own listing, so a host change refetches); null = not fetched.
   let hostedConnected = null;
   let hostedFetchInFlight = false;
 
@@ -411,6 +411,9 @@
     const providers = (status && status.providers_installed) || {};
     let anyNotInstalled = false;
     let needHostedProbe = false;
+    const host = (status && status.host) || "claude-code";
+    const hosted =
+      hostedConnected && hostedConnected.host === host ? hostedConnected.map : null;
     [
       "google-ads-official",
       "meta-ads-official",
@@ -428,8 +431,8 @@
       // is Connected (mureo never registers them in the config file).
       let installed;
       if (isHosted) {
-        installed = Boolean(hostedConnected && hostedConnected[pid] === true);
-        if (hostedConnected === null) needHostedProbe = true;
+        installed = Boolean(hosted && hosted[pid] === true);
+        if (hosted === null) needHostedProbe = true;
       } else {
         installed = providers[pid];
         if (!installed) anyNotInstalled = true;
@@ -479,13 +482,10 @@
         }
         // The setup note is provider- and host-specific (see
         // HOSTED_NOTE_KEYS): Meta is connector-only on every host; TikTok
-        // registers directly on Claude Code (DCR) but still needs the
-        // Connectors flow on Desktop.
+        // registers directly on Claude Code and Codex (DCR) but still
+        // needs the Connectors flow on Desktop.
         const noteKeys = HOSTED_NOTE_KEYS[pid];
-        if (noteKeys) {
-          const host = (status && status.host) || "claude-code";
-          appendNote(noteKeys[host] || noteKeys["claude-code"]);
-        }
+        if (noteKeys) appendNote(noteKeys[host] || noteKeys["claude-code"]);
       }
 
       // Per-platform native↔official tool toggle. Only meaningful when
@@ -550,18 +550,18 @@
       list.appendChild(note);
     }
 
-    // Probe the hosted connectors' Connected state once, then re-render
-    // so a finished account-level Connector flips ✗ → ✓ without a manual
-    // page reload. Cached + in-flight guarded so this never loops.
+    // Probe the hosted connectors' Connected state once per host, then
+    // re-render so a finished browser sign-in flips ✗ → ✓ without a manual
+    // page reload. Cached per host + in-flight guarded so this never loops.
     if (needHostedProbe && !hostedFetchInFlight) {
       hostedFetchInFlight = true;
       MUREO.postJson("/api/providers/hosted-status", {})
         .then(function (res) {
-          hostedConnected =
-            (res && res.body && res.body.hosted_connected) || {};
+          const map = (res && res.body && res.body.hosted_connected) || {};
+          hostedConnected = { host: host, map: map };
         })
         .catch(function () {
-          hostedConnected = {}; // best-effort: leave rows as ✗
+          hostedConnected = { host: host, map: {} }; // best-effort: rows ✗
         })
         .then(function () {
           hostedFetchInFlight = false;
