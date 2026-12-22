@@ -18,17 +18,41 @@ is wrapped in a tagged region::
     args = ["-m", "mureo.mcp"]
     # <<< mureo-mcp:mureo <<<
 
-Only the bytes between a region's markers are ever read or rewritten; every
-other byte of the file is preserved verbatim. The markers are TOML comments,
+Only the lines of the server's own block are ever read or rewritten; every
+other line of the file is kept as it is. The markers are TOML comments,
 so the file stays valid TOML for Codex.
+
+Untagged tables
+---------------
+The markers are not the only way a block is found. Codex's own
+``codex mcp add`` / ``codex mcp remove`` re-serialise the whole
+``mcp_servers`` table: they drop the comments inside it (so the markers),
+can leave a surviving marker after an unrelated block, and rewrite strings
+that hold a backslash or a double quote as TOML literal strings (``'…'``).
+A block is therefore located by its tagged region when one exists, and
+otherwise by its ``[mcp_servers.<id>]`` table (see
+:func:`mureo.web.codex_table.table_span`).
+
+mureo did not render an untagged table, so it is never re-rendered: it may
+hold keys, comments and sub-tables the renderer cannot express. A write
+first checks that every line is a kind :mod:`mureo.web.codex_table` can
+classify ("plain") and that no header of the id sits outside it, then
+changes only the lines it needs: an env toggle adds, replaces or deletes one
+key line, a removal deletes the table, and a provider install replaces the
+table with a tagged region only when that loses nothing. An env toggle leaves
+the table untagged.
 
 Conflict safety
 ---------------
-Appending ``[mcp_servers.<id>]`` when an **untagged** block of the same name
-already exists would create a duplicate TOML key that Codex rejects. The
-installer refuses to guess whether that block is stale or hand-authored and
-raises :class:`CodexConfigConflictError` (mirrors
-``setup_codex.CodexMcpConflictError``).
+:class:`CodexConfigConflictError` is raised, and nothing is written, when a
+tagged region has a second ``[mcp_servers.<id>]`` header outside it (a
+duplicate TOML key Codex rejects), or when an untagged table cannot be edited
+safely: it is not plain, it is split around another table, the env to change
+is an inline ``env = { … }``, or an install would drop what it holds. Every
+write for an id also refuses when the file spells one of that id's table
+headers another way (``[mcp_servers."<id>"]``, ``[ mcp_servers.<id> ]``):
+TOML reads it as the same table, but the lookups here match only the
+canonical spelling.
 
 ``~/.mureo/credentials.json`` is never read, written, or deleted here.
 """
@@ -43,6 +67,24 @@ import tempfile
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from mureo.web.codex_table import (
+    COMMAND_RE,
+    ENV_LINE_RE,
+    LINE_START,
+    STRING_TOKEN,
+    env_section,
+    expressible,
+    header_starts,
+    in_multiline_string,
+    inline_env_has,
+    inline_env_line,
+    is_plain_block,
+    misspelled_header_present,
+    set_env_lines,
+    split_outside,
+    table_span,
+    unset_env_lines,
+)
 from mureo.web.host_paths import get_host_paths
 
 if TYPE_CHECKING:
@@ -66,10 +108,11 @@ _MUREO_SERVER_ID = "mureo"
 
 
 class CodexConfigConflictError(Exception):
-    """An untagged ``[mcp_servers.<id>]`` block already exists.
+    """A server block cannot be written without losing or duplicating data.
 
-    Adopting it automatically would risk a duplicate-key TOML error at the
-    next Codex launch; the operator must reconcile it manually.
+    Either the file already holds ``[mcp_servers.<id>]`` twice, or the
+    untagged table of that id holds content an edit cannot keep intact; the
+    operator must reconcile it manually.
     """
 
 
@@ -111,6 +154,35 @@ def _region_span(text: str, server_id: str) -> tuple[int, int] | None:
     if stop < len(text) and text[stop] == "\n":
         stop += 1
     return start, stop
+
+
+def _block_span(text: str, server_id: str) -> tuple[int, int] | None:
+    """Locate a server's block: its tagged region, else its untagged table.
+
+    Another tool (``codex mcp add`` / ``remove``) may rewrite the file and
+    drop the marker comments, so the table itself is the fallback.
+    """
+    span = _region_span(text, server_id)
+    return span if span is not None else table_span(text, server_id)
+
+
+def _drop_stray_markers(text: str, server_id: str, keep: tuple[int, int] | None) -> str:
+    """Delete whole-line markers of ``server_id`` outside the ``keep`` span.
+
+    A rewrite by another tool can leave a lone marker after an unrelated
+    block; once an install puts a tagged region in place of the block, that
+    marker would pair with the region's markers and mis-locate it. Markers of
+    other ids are kept.
+    """
+    markers = {_begin(server_id), _end(server_id)}
+    kept: list[str] = []
+    pos = 0
+    for line in text.splitlines(keepends=True):
+        inside = keep is not None and keep[0] <= pos < keep[1]
+        if inside or line.strip() not in markers:
+            kept.append(line)
+        pos += len(line)
+    return "".join(kept)
 
 
 def _toml_str(value: str) -> str:
@@ -182,10 +254,8 @@ def _render_region(server_id: str, block: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-_ENV_LINE_RE = re.compile(r'^(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(?P<val>.*)"\s*$')
 _ARGS_RE = re.compile(r"^args\s*=\s*\[(?P<body>.*)\]\s*$")
-_COMMAND_RE = re.compile(r'^command\s*=\s*"(?P<val>.*)"\s*$')
-_ITEM_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_ITEM_RE = re.compile(STRING_TOKEN)
 
 
 _TOML_UNESCAPE = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
@@ -216,41 +286,51 @@ def _unescape_toml(value: str) -> str:
     return "".join(out)
 
 
-def _parse_region(region_text: str, server_id: str) -> dict[str, Any]:
-    """Parse a region this module rendered back into ``{command, args, env}``.
+def _toml_string_value(token: str) -> str:
+    """Decode one :data:`STRING_TOKEN` match (basic or literal string)."""
+    if token.startswith("'"):
+        return token[1:-1]
+    return _unescape_toml(token[1:-1])
 
-    Tolerant line parsing of our own canonical format — never the operator's
-    surrounding TOML. Missing pieces default empty so a hand-trimmed region
-    degrades to a re-render rather than a crash.
+
+def _parse_region(region_text: str, server_id: str) -> dict[str, Any]:
+    """Parse a located block back into ``{command, args, env}``.
+
+    Tolerant line parsing of the block's own lines — never the operator's
+    surrounding TOML. A tagged region is re-rendered from this result; an
+    untagged table is only read through it (its ``env`` comes from the
+    ``[mcp_servers.<id>.env]`` sub-table lines, so an inline
+    ``env = { … }`` reads as ``{}``). Keys of any other sub-table are
+    ignored. Missing pieces default empty so a hand-trimmed region degrades
+    to a re-render rather than a crash.
     """
     command = ""
     args: list[str] = []
     env: dict[str, str] = {}
-    in_env = False
-    env_header = f"[mcp_servers.{server_id}.env]"
-    block_header = f"[mcp_servers.{server_id}]"
+    sections = {
+        f"[mcp_servers.{server_id}]": "server",
+        f"[mcp_servers.{server_id}.env]": "env",
+    }
+    section = "server"
     for raw in region_text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        if line == env_header:
-            in_env = True
+        if line.startswith("["):
+            section = sections.get(line.split("#", 1)[0].strip(), "other")
             continue
-        if line == block_header:
-            in_env = False
-            continue
-        if in_env:
-            m = _ENV_LINE_RE.match(line)
+        if section == "env":
+            m = ENV_LINE_RE.match(line)
             if m:
-                env[m.group("key")] = _unescape_toml(m.group("val"))
+                env[m.group("key")] = _toml_string_value(m.group("val"))
             continue
-        cmd = _COMMAND_RE.match(line)
+        cmd = COMMAND_RE.match(line) if section == "server" else None
+        arr = _ARGS_RE.match(line) if section == "server" else None
         if cmd:
-            command = _unescape_toml(cmd.group("val"))
-            continue
-        arr = _ARGS_RE.match(line)
-        if arr:
-            args = [_unescape_toml(i) for i in _ITEM_RE.findall(arr.group("body"))]
+            command = _toml_string_value(cmd.group("val"))
+        elif arr:
+            items = _ITEM_RE.findall(arr.group("body"))
+            args = [_toml_string_value(i) for i in items]
     # Repair a hand-trimmed region: if the command/args lines were removed or
     # malformed, re-rendering the parsed block would emit `command = ""`, which
     # breaks Codex's launch of the mureo MCP. Restore the canonical mureo
@@ -263,19 +343,88 @@ def _parse_region(region_text: str, server_id: str) -> dict[str, Any]:
     return {"command": command, "args": args, "env": env}
 
 
-def _untagged_block_present(text: str, server_id: str) -> bool:
-    """True iff ``[mcp_servers.<id>]`` appears outside our tagged region.
+def _duplicate_block_present(text: str, server_id: str) -> bool:
+    """True iff ``[mcp_servers.<id>]`` appears outside the tagged region.
 
-    Guards against producing a duplicate TOML key. The header is matched at a
-    line start so ``[mcp_servers.<id>.env]`` (a sub-table) does not count.
+    That is a second copy of the same TOML key; rewriting only the region
+    would leave the duplicate in place. The header is matched by
+    :func:`header_starts`, so ``[mcp_servers.<id>.env]`` (a sub-table) and
+    a header-looking line inside a multi-line string do not count.
     """
     span = _region_span(text, server_id)
-    header = f"[mcp_servers.{server_id}]"
-    pattern = re.compile(r"^\s*" + re.escape(header) + r"\s*$", re.MULTILINE)
-    for m in pattern.finditer(text):
-        if span is None or not (span[0] <= m.start() < span[1]):
-            return True
-    return False
+    if span is None:
+        return False
+    return any(not (span[0] <= s < span[1]) for s in header_starts(text, server_id))
+
+
+# ---------------------------------------------------------------------------
+# Untagged tables: edited line by line, never re-rendered
+#
+# An untagged table was written by someone else (the operator, or Codex when
+# it re-serialised the file), so it may hold keys, comments and sub-tables
+# that :func:`_render_region` cannot express. Writes touch only the lines
+# they change, and only on a "plain" table whose every line
+# :mod:`mureo.web.codex_table` can classify; anything else is refused with
+# :class:`CodexConfigConflictError`.
+# ---------------------------------------------------------------------------
+
+
+def _unsafe_error(config_path: Path, server_id: str) -> CodexConfigConflictError:
+    return CodexConfigConflictError(
+        f"The [mcp_servers.{server_id}] block in {config_path} could not be "
+        "edited safely. Edit it by hand or remove it, then retry."
+    )
+
+
+def _read_for_write(config_path: Path, server_id: str) -> str:
+    """The config text a writer works on (``""`` when absent).
+
+    Raises :class:`CodexConfigConflictError` when the file names this id in
+    another table-header spelling (see
+    :func:`mureo.web.codex_table.misspelled_header_present`).
+    """
+    text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+    if misspelled_header_present(text, server_id):
+        raise _unsafe_error(config_path, server_id)
+    return text
+
+
+def _plain_span(text: str, server_id: str, config_path: Path) -> tuple[int, int] | None:
+    """Span of the untagged table, ``None`` if absent; raises when not plain."""
+    span = table_span(text, server_id)
+    if span is None:
+        return None
+    block = text[span[0] : span[1]]
+    if not is_plain_block(block, server_id) or split_outside(text, span, server_id):
+        raise _unsafe_error(config_path, server_id)
+    return span
+
+
+def _edit_untagged_env(
+    config_path: Path, text: str, env_var: str, *, enable: bool
+) -> str | None:
+    """Set or unset ``env_var`` in an untagged mureo table, line by line.
+
+    Returns the new file text, or ``None`` when there is no table or nothing
+    changes. Raises :class:`CodexConfigConflictError` for a table that is
+    not plain, or whose inline ``env = { … }`` would have to change.
+    """
+    span = _plain_span(text, _MUREO_SERVER_ID, config_path)
+    if span is None:
+        return None
+    lines = text[span[0] : span[1]].splitlines(keepends=True)
+    inline = inline_env_line(lines)
+    if enable:
+        if inline is not None and env_section(lines, _MUREO_SERVER_ID) is None:
+            raise _unsafe_error(config_path, _MUREO_SERVER_ID)
+        edited = set_env_lines(lines, _MUREO_SERVER_ID, env_var)
+    else:
+        if inline is not None and inline_env_has(inline, env_var):
+            raise _unsafe_error(config_path, _MUREO_SERVER_ID)
+        edited = unset_env_lines(lines, _MUREO_SERVER_ID, env_var)
+    if edited is None:
+        return None
+    return text[: span[0]] + "".join(edited) + text[span[1] :]
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
@@ -303,7 +452,7 @@ def _collapse_seam(head: str, tail: str) -> str:
     junction (e.g. ``...\\n\\n`` + ``\\n[next]``). Collapse that run to a
     single blank line — but only the run touching the seam, so an
     operator's intentional blank-line spacing elsewhere in the file is
-    preserved verbatim (the module's "every other byte" contract).
+    kept as it is (the module's "every other line" contract).
     """
     joined = head + tail
     seam = len(head)
@@ -319,17 +468,22 @@ def _collapse_seam(head: str, tail: str) -> str:
 
 
 def _splice_region(text: str, server_id: str, region: str | None) -> str:
-    """Replace/remove the tagged region in ``text``; append when adding new.
+    """Replace/remove the located block in ``text``; append when adding new.
 
-    ``region=None`` removes; a string replaces an existing region or appends
-    a new one (separated by a blank line from prior content).
+    The block is found by :func:`_block_span` (tagged region, else untagged
+    table; the callers have already checked an untagged table is safe to
+    drop). ``region=None`` removes it; a string replaces it in place or,
+    when there is none, appends a new one (separated by a blank line from
+    prior content). Marker lines of ``server_id`` left outside the result's
+    region are deleted, so the next lookup finds exactly that region.
     """
-    span = _region_span(text, server_id)
+    span = _block_span(text, server_id)
     if span is not None:
         head, tail = text[: span[0]], text[span[1] :]
         if region is None:
-            return _collapse_seam(head, tail)
-        return head + region + tail
+            return _drop_stray_markers(_collapse_seam(head, tail), server_id, None)
+        keep = (len(head), len(head) + len(region))
+        return _drop_stray_markers(head + region + tail, server_id, keep)
     if region is None:
         return text
     if not text:
@@ -337,7 +491,9 @@ def _splice_region(text: str, server_id: str, region: str | None) -> str:
     separator = (
         "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
     )
-    return text + separator + region
+    joined = text + separator + region
+    keep = (len(joined) - len(region), len(joined))
+    return _drop_stray_markers(joined, server_id, keep)
 
 
 # ---------------------------------------------------------------------------
@@ -353,21 +509,31 @@ def install_codex_server_block(
     """Surgically register ``[mcp_servers.<server_id>]`` in the Codex config.
 
     Returns ``True`` when the region was written, ``False`` when an identical
-    tagged region already exists (idempotent — file byte-identical). Raises
-    :class:`CodexConfigConflictError` when an untagged block of the same name
-    exists (a duplicate-key hazard). All other file content is preserved.
+    tagged region already exists (idempotent — the file is not written). An
+    untagged table of that id is replaced in place by the tagged region only
+    when the replacement loses nothing (see :func:`expressible`). Raises
+    :class:`CodexConfigConflictError`, writing nothing, when a tagged region
+    has a second ``[mcp_servers.<server_id>]`` header outside it, or when the
+    untagged table holds anything else. All other file content is preserved.
     """
-    text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
-    if _untagged_block_present(text, server_id):
-        raise CodexConfigConflictError(
-            f"An untagged [mcp_servers.{server_id}] block already exists in "
-            f"{config_path}. Remove it and retry, or wrap it in the mureo tag "
-            f"markers ({_begin(server_id)} ... {_end(server_id)}) to adopt it."
-        )
-    region = _render_region(server_id, _coerce_block(server_config))
+    text = _read_for_write(config_path, server_id)
+    block = _coerce_block(server_config)
+    region = _render_region(server_id, block)
     span = _region_span(text, server_id)
-    if span is not None and text[span[0] : span[1]] == region:
-        return False
+    if span is not None:
+        if _duplicate_block_present(text, server_id):
+            raise CodexConfigConflictError(
+                f"[mcp_servers.{server_id}] appears more than once in "
+                f"{config_path}. Remove the extra copy and retry."
+            )
+        if text[span[0] : span[1]] == region:
+            return False
+    else:
+        table = _plain_span(text, server_id, config_path)
+        if table is not None and not expressible(
+            text[table[0] : table[1]], server_id, block["env"]
+        ):
+            raise _unsafe_error(config_path, server_id)
     _atomic_write_text(config_path, _splice_region(text, server_id, region))
     return True
 
@@ -380,11 +546,12 @@ def install_codex_mcp_block(
     """Register the ``[mcp_servers.mureo]`` block in the Codex config.
 
     Presence-based idempotency (mirrors ``install_desktop_mcp_block``):
-    returns ``False`` when ANY ``mureo`` region already exists so a
-    stale/legacy block is never silently overwritten.
+    returns ``False`` without writing when ANY ``mureo`` block already
+    exists, tagged or untagged, so a stale/legacy block is never silently
+    overwritten.
     """
-    text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
-    if _region_span(text, _MUREO_SERVER_ID) is not None:
+    text = _read_for_write(config_path, _MUREO_SERVER_ID)
+    if _block_span(text, _MUREO_SERVER_ID) is not None:
         return False
     return install_codex_server_block(
         config_path,
@@ -394,11 +561,19 @@ def install_codex_mcp_block(
 
 
 def remove_codex_server_block(config_path: Path, server_id: str) -> bool:
-    """Remove only the ``[mcp_servers.<server_id>]`` region. Idempotent."""
+    """Remove only the ``[mcp_servers.<server_id>]`` block. Idempotent.
+
+    The tagged region, or a plain untagged table with its sub-tables (a
+    table that is not plain raises :class:`CodexConfigConflictError`); that
+    id's leftover marker lines go with it.
+    """
     if not config_path.exists():
         return False
-    text = config_path.read_text(encoding="utf-8")
-    if _region_span(text, server_id) is None:
+    text = _read_for_write(config_path, server_id)
+    if (
+        _region_span(text, server_id) is None
+        and _plain_span(text, server_id, config_path) is None
+    ):
         return False
     _atomic_write_text(config_path, _splice_region(text, server_id, None))
     return True
@@ -409,63 +584,81 @@ def remove_codex_mcp_block(config_path: Path) -> bool:
     return remove_codex_server_block(config_path, _MUREO_SERVER_ID)
 
 
-def set_mureo_disable_env_codex(config_path: Path, env_var: str) -> bool:
-    """Set ``[mcp_servers.mureo.env] <env_var> = "1"``. Idempotent ``False``.
+def _toggle_disable_env(config_path: Path, env_var: str, *, enable: bool) -> bool:
+    """Set (``enable``) or pop ``[mcp_servers.mureo.env] <env_var>``.
 
-    Re-renders the mureo region preserving its command/args and any other
-    env keys. No-op (``False``) when there is no mureo region or the var is
-    already ``"1"``.
+    A tagged region is re-rendered preserving its command/args and other env
+    keys. An untagged table is edited line by line and never re-rendered or
+    re-tagged (see :func:`_edit_untagged_env`). ``False`` when there is no
+    mureo block or nothing changes.
     """
     if not config_path.exists():
         return False
-    text = config_path.read_text(encoding="utf-8")
+    text = _read_for_write(config_path, _MUREO_SERVER_ID)
     span = _region_span(text, _MUREO_SERVER_ID)
     if span is None:
-        return False
+        edited = _edit_untagged_env(config_path, text, env_var, enable=enable)
+        if edited is None:
+            return False
+        _atomic_write_text(config_path, edited)
+        return True
     block = _parse_region(text[span[0] : span[1]], _MUREO_SERVER_ID)
-    if block["env"].get(env_var) == "1":
+    env = dict(block["env"])
+    if (env.get(env_var) == "1") if enable else (env_var not in env):
         return False
-    block["env"][env_var] = "1"
-    _atomic_write_text(
-        config_path,
-        _splice_region(text, _MUREO_SERVER_ID, _render_region(_MUREO_SERVER_ID, block)),
-    )
+    if enable:
+        env[env_var] = "1"
+    else:
+        del env[env_var]
+    region = _render_region(_MUREO_SERVER_ID, {**block, "env": env})
+    _atomic_write_text(config_path, _splice_region(text, _MUREO_SERVER_ID, region))
     return True
+
+
+def set_mureo_disable_env_codex(config_path: Path, env_var: str) -> bool:
+    """Set ``[mcp_servers.mureo.env] <env_var> = "1"``. Idempotent ``False``.
+
+    No-op (``False``) when there is no mureo block or the var is already
+    ``"1"``. Raises :class:`CodexConfigConflictError` for an untagged table
+    that cannot be edited safely.
+    """
+    return _toggle_disable_env(config_path, env_var, enable=True)
 
 
 def unset_mureo_disable_env_codex(config_path: Path, env_var: str) -> bool:
-    """Pop ``[mcp_servers.mureo.env] <env_var>``. Idempotent ``False`` no-op."""
-    if not config_path.exists():
-        return False
-    text = config_path.read_text(encoding="utf-8")
-    span = _region_span(text, _MUREO_SERVER_ID)
-    if span is None:
-        return False
-    block = _parse_region(text[span[0] : span[1]], _MUREO_SERVER_ID)
-    if env_var not in block["env"]:
-        return False
-    del block["env"][env_var]
-    _atomic_write_text(
-        config_path,
-        _splice_region(text, _MUREO_SERVER_ID, _render_region(_MUREO_SERVER_ID, block)),
-    )
-    return True
+    """Pop ``[mcp_servers.mureo.env] <env_var>``. Idempotent ``False`` no-op.
+
+    Raises :class:`CodexConfigConflictError` like
+    :func:`set_mureo_disable_env_codex`.
+    """
+    return _toggle_disable_env(config_path, env_var, enable=False)
 
 
 def is_codex_server_installed(config_path: Path, server_id: str) -> bool:
-    """True iff a mureo-tagged ``[mcp_servers.<server_id>]`` region exists."""
+    """True iff a ``[mcp_servers.<server_id>]`` block exists (tagged or not)."""
     if not config_path.exists():
         return False
-    return _region_span(config_path.read_text(encoding="utf-8"), server_id) is not None
+    return _block_span(config_path.read_text(encoding="utf-8"), server_id) is not None
 
 
 _REGION_ID_RE = re.compile(
     r"^# >>> mureo-mcp:(?P<id>[A-Za-z0-9._-]+) >>>", re.MULTILINE
 )
+# A top-level server table header; a dot after the id would make it a
+# sub-table (``[mcp_servers.<id>.env]``), so the id excludes dots.
+_SERVER_TABLE_ID_RE = re.compile(
+    LINE_START + r"[ \t]*\[mcp_servers\.(?P<id>[A-Za-z0-9_-]+)\][ \t\r]*(?:#.*)?$",
+    re.MULTILINE,
+)
 
 
 def installed_codex_server_ids(config_path: Path) -> set[str]:
-    """All mureo-managed server ids present in the Codex config (tag scan).
+    """Every server id in the Codex config: tagged-region ids plus the ids
+    of top-level ``[mcp_servers.<id>]`` tables.
+
+    The table ids cover blocks whose markers another tool's rewrite dropped,
+    and they include servers mureo does not manage (anything Codex itself
+    added); callers intersect the result with the ids they know.
 
     Tolerant read: an existing-but-unreadable config (path is a directory,
     permission denied) returns an empty set rather than raising — this feeds
@@ -475,7 +668,13 @@ def installed_codex_server_ids(config_path: Path) -> set[str]:
         text = config_path.read_text(encoding="utf-8")
     except OSError:
         return set()
-    return {m.group("id") for m in _REGION_ID_RE.finditer(text)}
+    tagged = {m.group("id") for m in _REGION_ID_RE.finditer(text)}
+    tables = {
+        m.group("id")
+        for m in _SERVER_TABLE_ID_RE.finditer(text)
+        if not in_multiline_string(text, m.start())
+    }
+    return tagged | tables
 
 
 def read_codex_server_env(config_path: Path, server_id: str) -> dict[str, str]:
@@ -483,14 +682,16 @@ def read_codex_server_env(config_path: Path, server_id: str) -> dict[str, str]:
 
     Read-only; used by the status snapshot to surface which
     ``MUREO_DISABLE_<platform>`` flags the mureo block currently carries.
-    Parses only this module's own tagged region, never the operator's
-    surrounding TOML.
+    Parses only the server's own block (tagged region, else untagged table),
+    never the operator's surrounding TOML. For an untagged table only the
+    ``[mcp_servers.<id>.env]`` sub-table is read; an inline
+    ``env = { … }`` reads as ``{}``.
     """
     try:
         text = config_path.read_text(encoding="utf-8")
     except OSError:
         return {}
-    span = _region_span(text, server_id)
+    span = _block_span(text, server_id)
     if span is None:
         return {}
     env = _parse_region(text[span[0] : span[1]], server_id)["env"]
