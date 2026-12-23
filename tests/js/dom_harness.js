@@ -787,6 +787,7 @@ function loadPage(routes, files) {
         STEP_NAME_KEYS: appConst("STEP_NAME_KEYS"),
         STEP_ERROR_KEYS: appConst("STEP_ERROR_KEYS"),
       }),
+      failureCodeText: appFunction("failureCodeText", { t: t }),
       toast: () => {},
       confirmAction: () => Promise.resolve(true),
       navigateToWizard: () => {},

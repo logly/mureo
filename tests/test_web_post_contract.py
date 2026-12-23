@@ -107,6 +107,7 @@ _NO_INVALID_INPUT: frozenset[str] = frozenset(
         "/api/setup/skills/remove",
         "/api/setup/skills/install",
         "/api/providers/hosted-status",
+        "/api/heartbeat",
         "/api/byod/clear",
         "/api/shutdown",
         "/api/pick/directory",

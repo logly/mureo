@@ -143,19 +143,87 @@
     }
   }
 
-  async function postJson(url, payload) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": STATE.csrfToken,
-      },
-      body: JSON.stringify(payload || {}),
-    });
+  // Tell connection.js (window.MUREO_CONNECTION) whether a request reached
+  // the server; the page works without it.
+  function reportConnection(reachable) {
+    const connection = window.MUREO_CONNECTION;
+    if (!connection) return;
+    if (reachable) connection.reachable();
+    else connection.unreachable();
+  }
+
+  // One POST. A request that cannot reach the server (it has stopped)
+  // resolves as a refusal with the code ``server_unreachable`` instead of
+  // throwing, so every caller's failure branch runs and gives back the
+  // controls it disabled.
+  async function sendJson(url, payload) {
+    let res;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": STATE.csrfToken,
+        },
+        body: JSON.stringify(payload || {}),
+      });
+    } catch (_err) {
+      reportConnection(false);
+      return { ok: false, status: 0, body: { error: "server_unreachable" } };
+    }
+    reportConnection(true);
     const body = await res.json().catch(function () {
       return null;
     });
     return { ok: res.ok, status: res.status, body: body };
+  }
+
+  // The resync in progress (a promise), or null. Shared by every request so
+  // a burst of refusals after a restart runs it once.
+  const RESYNC = { pending: null };
+
+  // A server started again has a new session, not only a new token: its
+  // locale and host are the defaults. Load the token, then give the session
+  // the page's locale and, when the page has a status snapshot, its host.
+  // Through sendJson so a refusal here can never start another resync; a
+  // failure here is left to the request that is sent next.
+  async function runResync() {
+    await loadCsrf();
+    await sendJson("/api/locale", { locale: STATE.locale });
+    const host = STATE.status && STATE.status.host;
+    if (host) await sendJson("/api/host", { host: host });
+  }
+
+  function resync() {
+    if (!RESYNC.pending) {
+      RESYNC.pending = runResync().finally(function () {
+        RESYNC.pending = null;
+      });
+    }
+    return RESYNC.pending;
+  }
+
+  // A 403 ``csrf_invalid`` means the page holds the token of an earlier
+  // server on the same port (``mureo configure`` was started again): resync
+  // and send the request once more. The refused request never reached its
+  // route, so sending it again repeats no action. A request that starts
+  // while a resync runs waits for it; a refusal of a token some other
+  // request has already replaced only needs the resend.
+  async function postJson(url, payload) {
+    if (RESYNC.pending) await RESYNC.pending;
+    const sentWith = STATE.csrfToken;
+    const res = await sendJson(url, payload);
+    const refusal = res.status === 403 && res.body && res.body.error;
+    if (refusal !== "csrf_invalid") return res;
+    if (RESYNC.pending) await RESYNC.pending;
+    else if (STATE.csrfToken === sentWith) await resync();
+    return sendJson(url, payload);
+  }
+
+  // A request code as the operator reads it, for the places that print one:
+  // a server that has stopped is a sentence, any other code is shown as is.
+  function failureCodeText(code) {
+    return code === "server_unreachable" ? t("connection.unreachable") : code;
   }
 
   // #864: the one reading of a postJson result. The configure API answers a
@@ -163,7 +231,8 @@
   // "detail"?}``; a success is 2xx with the route's own body. ``ok`` is true
   // only for a 2xx JSON object — the caller then compares ``body.status``
   // against the statuses it handles. Otherwise ``code`` is ``body.error``,
-  // then ``body.detail``, else null (no response, or not JSON).
+  // then ``body.detail``, else null (no response, or not JSON). A postJson
+  // that could not reach the server reads ``server_unreachable``.
   function postOutcome(res) {
     const body = res && res.body && typeof res.body === "object" ? res.body : null;
     if (res && res.ok && body) return { ok: true, code: null, body: body };
@@ -331,6 +400,7 @@
     setLocale: setLocale,
     postJson: postJson,
     postOutcome: postOutcome,
+    failureCodeText: failureCodeText,
     stepFailures: stepFailures,
     stepFailureText: stepFailureText,
     loadStatus: loadStatus,

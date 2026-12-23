@@ -880,3 +880,43 @@ class TestPluginServedPlatformKeysParity:
                     assert (
                         placeholder in data[locale][key]
                     ), f"{locale}/{key} lost {placeholder}"
+
+
+@pytest.mark.unit
+class TestConnectionNoticeKeysParity:
+    """The notice shown when the configure server has stopped, has come back
+    on a newer mureo, or has come back as it was
+    (``mureo/_data/web/connection.js``)."""
+
+    _KEYS = (
+        "connection.stopped_title",
+        "connection.stopped_body_before",
+        "connection.stopped_body_after",
+        "connection.updated",
+        "connection.reload",
+        "connection.reconnected",
+        "connection.unreachable",
+    )
+
+    def test_keys_present_and_nonempty_in_both_locales(self) -> None:
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            block = data[locale]
+            for key in self._KEYS:
+                assert key in block, f"{key} missing from i18n.json '{locale}'"
+                assert (
+                    isinstance(block[key], str) and block[key].strip()
+                ), f"{key} empty in '{locale}'"
+
+    def test_keys_are_distinct_translations(self) -> None:
+        data = _load_i18n()
+        for key in self._KEYS:
+            assert data["en"][key] != data["ja"][key], f"{key} not localized"
+
+    def test_no_markup_in_the_strings(self) -> None:
+        """The command sits in its own ``<code>`` element between the two
+        halves of the body, so no string carries markup."""
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            for key in self._KEYS:
+                assert "<" not in data[locale][key], f"{locale}/{key}"

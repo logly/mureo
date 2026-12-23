@@ -168,7 +168,11 @@
   // the mureo version is unchanged). Gating on those signals — rather than the
   // first 200 — avoids reloading onto the OLD process, which can still answer
   // briefly while it shuts down. Falls back to the manual prompt after 60s.
+  // Called once the server has confirmed it is going down, so the page's
+  // "server has stopped" bar (connection.js) is held back and its heartbeat
+  // stopped: this poll is what brings the page back.
   async function pollServiceRestartThenReload(summary, timeoutKey) {
+    if (window.MUREO_CONNECTION) window.MUREO_CONNECTION.expectDown();
     let oldVersion = null;
     try {
       const r = await fetch("/api/ping", { cache: "no-store" });
@@ -207,6 +211,8 @@
     if (summary) {
       setSummary(summary, timeoutKey || "dashboard.about_update_done_restart");
     }
+    // The page stays as it is: the heartbeat watches the server again.
+    if (window.MUREO_CONNECTION) window.MUREO_CONNECTION.resume();
   }
 
   // Wire the "Update all" button to upgrade DIRECTLY on click (one step — no

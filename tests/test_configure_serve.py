@@ -101,6 +101,15 @@ class TestConfigureInteractiveUnchanged:
         assert kwargs["open_browser"] is True
         assert kwargs["timeout_seconds"] == 600.0
 
+    def test_stop_line_says_how_to_open_it_again(self) -> None:
+        """The server stops on its own after a quiet spell, so the last line
+        tells the operator the command that brings the page back."""
+        with patch("mureo.cli.configure_cmd.run_configure_wizard", return_value=False):
+            result = CliRunner().invoke(_app(), ["configure"])
+        last_line = result.output.strip().splitlines()[-1]
+        assert last_line.startswith("Configure UI stopped.")
+        assert "run `mureo configure` again" in last_line.lower()
+
     def test_no_browser_flag_still_works(self) -> None:
         with patch(
             "mureo.cli.configure_cmd.run_configure_wizard", return_value=False

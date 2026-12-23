@@ -48,9 +48,9 @@ def configure(
         600.0,
         "--timeout-seconds",
         help=(
-            "Hard cap: auto-stop after this many seconds even if you "
-            "never finish. Normally it exits the moment you finish in "
-            "the browser or press Ctrl+C. Ignored under --serve."
+            "Auto-stop after this many seconds without activity from the page "
+            "(an open page keeps it running). Finishing in the browser or "
+            "Ctrl+C stops it at once. Ignored under --serve."
         ),
     ),
 ) -> None:
@@ -100,4 +100,4 @@ def configure(
         url = f"http://127.0.0.1:{port}/"
         typer.echo(f"mureo configure is already running at {url} — opening it.")
         return
-    typer.echo("Configure UI stopped.")
+    typer.echo("Configure UI stopped. Run `mureo configure` again to reopen it.")

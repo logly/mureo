@@ -426,6 +426,9 @@ mureo/
 │   ├── codex_table.py   # Pure line helpers for an untagged table: span, the "plain" check, env edits
 │   ├── action_result.py # ActionResult + send_result: the one failure mapping of action routes (#864);
 │   │                    #   send_steps: multi-step envelope, 500 + "steps" only when every step failed (#891)
+│   ├── heartbeat.py     # POST /api/heartbeat (status + version); any gated POST is activity and
+│   │                    #   the server stops after --timeout-seconds without one; the page's
+│   │                    #   side is _data/web/connection.js (heartbeat, "server has stopped" bar)
 │   ├── hosted_connect.py # The hosted-provider routes (POST /api/providers/confirm, /connect,
 │   │                    #   /hosted-status) as handler + payload functions; connect is the Connect
 │   │                    #   action over providers/hosted_signin.py, its page control is
