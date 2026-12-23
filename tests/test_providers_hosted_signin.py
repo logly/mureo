@@ -81,6 +81,17 @@ class Spawner:
         return proc
 
 
+@pytest.fixture(autouse=True)
+def _single_process_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """End sign-ins without the tree-ending command unless a test opts in.
+
+    The fake processes carry a made-up pid; the tree-ending path hands a
+    pid to ``taskkill``, which on a Windows machine would act on whatever
+    real process holds it.
+    """
+    monkeypatch.setattr(hosted_signin, "_ends_tree", lambda: False)
+
+
 @pytest.fixture
 def spawner(monkeypatch: pytest.MonkeyPatch) -> Any:
     fake = Spawner()
@@ -427,6 +438,18 @@ class TestSpawn:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("platform", "expected"), [("win32", True), ("linux", False), ("darwin", False)]
+)
+def test_only_windows_ends_the_tree(
+    monkeypatch: pytest.MonkeyPatch, platform: str, expected: bool
+) -> None:
+    monkeypatch.undo()  # drop the autouse stand-in: this reads the real rule
+    monkeypatch.setattr(hosted_signin.sys, "platform", platform)
+    assert hosted_signin._ends_tree() is expected
+
+
+@pytest.mark.unit
 class TestStopOnWindows:
     """``codex`` on PATH can be ``codex.cmd``: the child is ``cmd.exe`` and
     ending it alone leaves the real process listening, so Windows ends the
@@ -446,7 +469,7 @@ class TestStopOnWindows:
             proc._exit(1)
             return SimpleNamespace(returncode=0)
 
-        monkeypatch.setattr(hosted_signin.sys, "platform", "win32")
+        monkeypatch.setattr(hosted_signin, "_ends_tree", lambda: True)
         monkeypatch.setattr(hosted_signin.subprocess, "run", fake_run)
         monkeypatch.setattr(hosted_signin, "_TERMINATE_WAIT_S", 0.05)
 
@@ -478,7 +501,7 @@ class TestStopOnWindows:
         def fake_run(argv: list[str], **_: Any) -> Any:
             raise error
 
-        monkeypatch.setattr(hosted_signin.sys, "platform", "win32")
+        monkeypatch.setattr(hosted_signin, "_ends_tree", lambda: True)
         monkeypatch.setattr(hosted_signin.subprocess, "run", fake_run)
         monkeypatch.setattr(hosted_signin, "_TERMINATE_WAIT_S", 0.05)
 
@@ -497,7 +520,7 @@ class TestStopOnWindows:
         def fake_run(argv: list[str], **_: Any) -> Any:
             raise AssertionError("taskkill must not run off Windows")
 
-        monkeypatch.setattr(hosted_signin.sys, "platform", "linux")
+        monkeypatch.setattr(hosted_signin, "_ends_tree", lambda: False)
         monkeypatch.setattr(hosted_signin.subprocess, "run", fake_run)
 
         hosted_signin._stop(proc)  # type: ignore[arg-type]

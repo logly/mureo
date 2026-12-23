@@ -213,7 +213,7 @@ def _stop(proc: subprocess.Popen[bytes] | None) -> None:
     """
     if proc is None or proc.poll() is not None:
         return
-    if sys.platform == "win32":
+    if _ends_tree():
         _end_tree(proc)
     else:
         proc.terminate()
@@ -226,6 +226,11 @@ def _stop(proc: subprocess.Popen[bytes] | None) -> None:
         proc.wait(timeout=_TERMINATE_WAIT_S)
     except subprocess.TimeoutExpired:
         logger.warning("a sign-in process (pid %s) did not exit after kill", proc.pid)
+
+
+def _ends_tree() -> bool:
+    """Whether ending a sign-in has to end its whole process tree."""
+    return sys.platform == "win32"
 
 
 def _end_tree(proc: subprocess.Popen[bytes]) -> None:
