@@ -104,7 +104,8 @@ Passing the platform flags alongside `--skip-auth` (or under a non-TTY) emits a 
 ## Authentication Commands
 
 ```bash
-# Show authentication status for all platforms
+# Show authentication status of the built-in Google Ads / Meta Ads / Amazon Ads
+# credentials (an account a plugin's own tool family reaches is not listed)
 mureo auth status
 
 # Check Google Ads credentials (masked output)
@@ -602,7 +603,7 @@ Analyse your ad-account data locally without OAuth or a developer token. The imp
 |---|---|
 | `mureo byod import <file>.xlsx` | Import a Sheet bundle. Aborts if any platform present in the workbook is already imported. |
 | `mureo byod import <file>.xlsx --replace` | Overwrite existing BYOD data for any platform present in the bundle. |
-| `mureo byod status` | Show per-platform mode (BYOD / Live API / not configured); warns about stale entries from older mureo versions. |
+| `mureo byod status` | Show per-platform mode (BYOD / Live API / not configured); warns about stale entries from older mureo versions. Live API and "not configured" reflect only whether the built-in credentials file exists; an account configured through a plugin or a per-workspace credential store is not reflected. |
 | `mureo byod remove --google-ads` / `--meta-ads` | Remove BYOD data for one platform. |
 | `mureo byod clear` | Wipe `~/.mureo/byod/` (prompts for confirmation). |
 | `mureo byod clear --yes` | Skip the confirmation prompt. |

@@ -303,6 +303,8 @@ mureo auth check-google    # Google広告の認証情報を表示（マスク済
 mureo auth check-meta      # Meta広告の認証情報を表示（マスク済み）
 ```
 
+これらのコマンドが示すのは、組み込みの Google Ads / Meta Ads / Amazon Ads の認証情報だけです。プラグイン独自のツール群で設定したアカウントはここに出ません。そのツール群での読み取りが成功すれば接続できています。
+
 スキーマ、環境変数の一覧、ホスト別のセットアップ手順は **[認証ガイド →](docs/authentication.ja.md)** にまとめています。
 
 ### 戦略コンテキスト

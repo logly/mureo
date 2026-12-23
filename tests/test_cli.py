@@ -117,6 +117,67 @@ class TestAuthCommands:
         assert "Google Ads" in result.output
         assert "Meta Ads" in result.output
 
+    def test_auth_status_states_it_covers_only_builtin_credentials(self, _no_creds):
+        """An account a plugin's own tool family reaches never shows up in
+        these lines, so the output says so instead of reading as "not
+        connected"."""
+        from mureo.cli._credential_scope import AUTH_STATUS_SCOPE
+        from mureo.cli.main import app
+
+        result = runner.invoke(app, ["auth", "status"])
+        assert result.exit_code == 0
+        lines = result.output.splitlines()
+        assert lines[-1] == AUTH_STATUS_SCOPE
+        assert lines[-2] == ""
+
+    def test_auth_status_scope_line_is_ascii(self):
+        from mureo.cli._credential_scope import AUTH_STATUS_SCOPE
+
+        assert AUTH_STATUS_SCOPE.isascii()
+
+    def test_auth_status_prints_on_a_cp932_console(self):
+        """Every line ``auth status`` can print must encode on a cp932
+        console; a typographic dash there raises UnicodeEncodeError."""
+        from mureo.auth import (
+            AmazonAdsCredentials,
+            GoogleAdsCredentials,
+            MetaAdsCredentials,
+        )
+        from mureo.cli.main import app
+
+        google = GoogleAdsCredentials(
+            developer_token="d",
+            client_id="c",
+            client_secret="s",
+            refresh_token="r",
+            customer_id="1111111111",
+            login_customer_id="2222222222",
+        )
+        meta = MetaAdsCredentials(
+            access_token="tok", account_id="act_1", token_expires_at="2027-01-01"
+        )
+        # Access token only: the shape line with the most punctuation.
+        amazon = AmazonAdsCredentials(client_id="c", access_token="a")
+        cp932 = CliRunner(charset="cp932")
+        for creds in ((google, meta, amazon), (None, None, None)):
+            with (
+                patch(
+                    "mureo.cli.auth_cmd.load_google_ads_credentials",
+                    return_value=creds[0],
+                ),
+                patch(
+                    "mureo.cli.auth_cmd.load_meta_ads_credentials",
+                    return_value=creds[1],
+                ),
+                patch(
+                    "mureo.cli.auth_cmd.load_amazon_ads_credentials",
+                    return_value=creds[2],
+                ),
+            ):
+                result = cp932.invoke(app, ["auth", "status"])
+            assert result.exit_code == 0, repr(result.exception)
+            assert result.output.isascii()
+
     def test_auth_status_with_google_creds(self):
         from mureo.auth import GoogleAdsCredentials
         from mureo.cli.main import app

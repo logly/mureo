@@ -19,6 +19,7 @@ from mureo.byod.runtime import (
     byod_data_dir,
     read_manifest,
 )
+from mureo.cli._credential_scope import BYOD_STATUS_SCOPE
 from mureo.core.secret_store import default_credentials_path
 
 byod_app = typer.Typer(
@@ -35,23 +36,30 @@ def _credentials_present() -> bool:
     return default_credentials_path().exists()
 
 
+def _print_no_data_summary(creds_ok: bool) -> None:
+    """The mode summary when no BYOD data is installed."""
+    if creds_ok:
+        typer.echo(
+            "  No BYOD data installed. mureo will use Live API "
+            "(credentials present at ~/.mureo/credentials.json)."
+        )
+        return
+    typer.echo(
+        "  No BYOD data installed and no built-in credentials file. "
+        "Run `mureo byod import <bundle.xlsx>` or `mureo auth setup`."
+    )
+    typer.echo(f"  {BYOD_STATUS_SCOPE}")
+
+
 def _print_status_block() -> None:
     manifest = read_manifest()
     creds_ok = _credentials_present()
     typer.echo("Mode summary:")
     if not manifest:
-        if creds_ok:
-            typer.echo(
-                "  No BYOD data installed. mureo will use Live API "
-                "(credentials present at ~/.mureo/credentials.json)."
-            )
-        else:
-            typer.echo(
-                "  No BYOD data installed and no credentials.json. "
-                "Run `mureo byod import <bundle.xlsx>` or `mureo auth setup`."
-            )
+        _print_no_data_summary(creds_ok)
         return
     active = manifest["platforms"]
+    unconfigured = False
     for p in SUPPORTED_PLATFORMS:
         if p in active:
             info = active[p]
@@ -65,9 +73,13 @@ def _print_status_block() -> None:
             if creds_ok:
                 typer.echo(f"  {p:15s} Live API (credentials present)")
             else:
+                unconfigured = True
                 typer.echo(
-                    f"  {p:15s} not configured " "(no BYOD data, no credentials.json)"
+                    f"  {p:15s} not configured "
+                    "(no BYOD data, no built-in credentials file)"
                 )
+    if unconfigured:
+        typer.echo(f"  {BYOD_STATUS_SCOPE}")
 
     # Surface stale entries from older mureo versions (pre-Phase-1
     # BYOD shipped google_analytics / search_console). Users see a
