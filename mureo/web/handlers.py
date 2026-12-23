@@ -21,6 +21,7 @@ Routes
 ``POST /api/setup/basic``        → run mureo_mcp / hook / skills
 ``POST /api/providers/install``  → install one official MCP
 ``POST /api/providers/confirm``  → disable native once hosted connector works
+``POST /api/providers/connect``  → start a hosted provider's browser sign-in
 ``POST /api/providers/hosted-status`` → hosted connectors' Connected state
 ``POST /api/providers/native-toggle`` → switch a platform native↔official
 ``POST /api/providers/remove``   → remove one official MCP entry
@@ -98,6 +99,7 @@ from mureo.meta_ads.accounts import (
     validate_meta_access_token,
 )
 from mureo.oauth_authcode import parse_loopback_callback_url
+from mureo.providers.hosted_signin import stop_all_signins
 from mureo.web._helpers import (
     SOCKET_READ_TIMEOUT_SECONDS,
     compare_csrf,
@@ -138,6 +140,11 @@ from mureo.web.extensions import (
     NAME_PATTERN,
     SUBPATH_PATTERN,
 )
+from mureo.web.hosted_connect import (
+    post_providers_confirm,
+    post_providers_connect,
+    post_providers_hosted_status,
+)
 from mureo.web.instance import PING_APP_NAME
 from mureo.web.native_picker import pick_directory, pick_file
 from mureo.web.ops_history_api import serve_ops_history
@@ -172,8 +179,6 @@ from mureo.web.service import is_managed_service
 from mureo.web.session import OAUTH_PROVIDERS, SUPPORTED_HOSTS
 from mureo.web.setup_actions import (
     clear_all_setup,
-    confirm_hosted_provider,
-    hosted_provider_status,
     install_auth_hook,
     install_basic_setup,
     install_provider,
@@ -225,6 +230,7 @@ def _restart_runner(wizard: ConfigureWizard) -> None:
         wizard.request_stop()
     time.sleep(_RESTART_HARD_EXIT_SECONDS)
     logger.info("exiting for supervisor-managed restart after self-upgrade")
+    stop_all_signins()  # atexit does not run on os._exit
     os._exit(0)
 
 
@@ -274,6 +280,7 @@ def _reexec_runner() -> None:
     """
     time.sleep(_RESTART_RESPONSE_GRACE_SECONDS)
     logger.info("re-exec for interactive (unsupervised) configure restart")
+    stop_all_signins()  # atexit does not run on os.execv
     os.execv(sys.executable, [sys.executable, "-m", "mureo", *sys.argv[1:]])
 
 
@@ -856,7 +863,7 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         self.wizard.set_host(host)
         send_json(self, {"host": self.wizard.session.host})
 
-    def _resolve_host(self, payload: dict[str, Any]) -> str:
+    def resolve_host(self, payload: dict[str, Any]) -> str:
         """Client-authoritative host for host-dependent actions.
 
         The server's ``session.host`` lives in the ``mureo configure``
@@ -876,13 +883,13 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         return session_host
 
     def _post_setup_basic(self, payload: dict[str, Any]) -> None:
-        # Client-authoritative host (see _resolve_host): these host-dependent
+        # Client-authoritative host (see resolve_host): these host-dependent
         # writes/removals must target the operator's actual host, not a
         # session.host that reset to the claude-code default on a daemon
         # restart. Symmetric with the providers endpoints.
         result = install_basic_setup(
             home=self.wizard.home,
-            host=self._resolve_host(payload),
+            host=self.resolve_host(payload),
             # #222: a multi-account backend must not get the bare `mureo`
             # entry (per-client `mureo-<slug>` entries are the only correct
             # wiring). Same production gate as the account-picker skip.
@@ -892,30 +899,30 @@ class ConfigureHandler(BaseHTTPRequestHandler):
 
     def _post_setup_mcp_remove(self, payload: dict[str, Any]) -> None:
         result = remove_mureo_mcp(
-            home=self.wizard.home, host=self._resolve_host(payload)
+            home=self.wizard.home, host=self.resolve_host(payload)
         )
         send_result(self, result)
 
     def _post_setup_hook_remove(self, payload: dict[str, Any]) -> None:
         result = remove_auth_hook(
-            home=self.wizard.home, host=self._resolve_host(payload)
+            home=self.wizard.home, host=self.resolve_host(payload)
         )
         send_result(self, result)
 
     def _post_setup_hook_install(self, payload: dict[str, Any]) -> None:
         # Per-row (re)install so the operator can restore the credential-guard
         # hook without re-running the full basic-setup wizard. Host is
-        # client-authoritative (see _resolve_host), symmetric with the remove
+        # client-authoritative (see resolve_host), symmetric with the remove
         # route. install_auth_hook returns its failure as an ActionResult,
         # which send_result answers with the failure contract (#864).
         result = install_auth_hook(
-            home=self.wizard.home, host=self._resolve_host(payload)
+            home=self.wizard.home, host=self.resolve_host(payload)
         )
         send_result(self, result)
 
     def _post_setup_skills_remove(self, payload: dict[str, Any]) -> None:
         result = remove_workflow_skills(
-            home=self.wizard.home, host=self._resolve_host(payload)
+            home=self.wizard.home, host=self.resolve_host(payload)
         )
         send_result(self, result)
 
@@ -923,13 +930,13 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         # Per-row (re)install of the workflow skills, symmetric with the
         # remove route (see _post_setup_hook_install).
         result = install_workflow_skills(
-            home=self.wizard.home, host=self._resolve_host(payload)
+            home=self.wizard.home, host=self.resolve_host(payload)
         )
         send_result(self, result)
 
     def _post_setup_basic_clear(self, payload: dict[str, Any]) -> None:
         envelope = clear_all_setup(
-            home=self.wizard.home, host=self._resolve_host(payload)
+            home=self.wizard.home, host=self.resolve_host(payload)
         )
         send_steps(self, envelope, BASIC_CLEAR_FAILED)
 
@@ -1169,27 +1176,6 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         )
         send_result(self, result)
 
-    def _post_providers_confirm(self, payload: dict[str, Any]) -> None:
-        provider_id = str(payload.get("provider_id", "")).strip()
-        if not provider_id:
-            send_error_json(self, 400, "provider_id_required")
-            return
-        result = confirm_hosted_provider(
-            provider_id,
-            home=self.wizard.home,
-            host=self._resolve_host(payload),
-            affirm=bool(payload.get("affirm", False)),
-        )
-        send_result(self, result)
-
-    def _post_providers_hosted_status(  # noqa: ARG002
-        self, payload: dict[str, Any]
-    ) -> None:
-        send_json(
-            self,
-            {"hosted_connected": hosted_provider_status(self.wizard.session.host)},
-        )
-
     def _post_providers_native_toggle(self, payload: dict[str, Any]) -> None:
         platform = str(payload.get("platform", "")).strip()
         if not platform:
@@ -1199,7 +1185,7 @@ class ConfigureHandler(BaseHTTPRequestHandler):
             platform,
             bool(payload.get("prefer_official", False)),
             home=self.wizard.home,
-            host=self._resolve_host(payload),
+            host=self.resolve_host(payload),
         )
         send_result(self, result)
 
@@ -2240,8 +2226,9 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         "/api/setup/skills/remove": _post_setup_skills_remove,
         "/api/setup/skills/install": _post_setup_skills_install,
         "/api/providers/install": _post_providers_install,
-        "/api/providers/confirm": _post_providers_confirm,
-        "/api/providers/hosted-status": _post_providers_hosted_status,
+        "/api/providers/confirm": post_providers_confirm,
+        "/api/providers/connect": post_providers_connect,
+        "/api/providers/hosted-status": post_providers_hosted_status,
         "/api/providers/native-toggle": _post_providers_native_toggle,
         "/api/providers/remove": _post_providers_remove,
         "/api/advisors/add": _post_advisors_add,

@@ -427,7 +427,7 @@ KNOWN_LONG_FILES: dict[str, int] = {
     "mureo/mcp/tools_creative_studio.py": 806,
     "mureo/mcp/tools_mureo_context.py": 1416,
     "mureo/web/auth_wizard.py": 1427,
-    "mureo/web/handlers.py": 2273,
+    "mureo/web/handlers.py": 2260,
     "mureo/web/setup_actions.py": 1131,
 }
 

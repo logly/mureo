@@ -660,7 +660,7 @@ class TestPostProviders:
 
     def test_hosted_status_dispatches(self, wizard: ConfigureWizard) -> None:
         with patch(
-            "mureo.web.handlers.hosted_provider_status",
+            "mureo.web.hosted_connect.hosted_provider_status",
             return_value={"meta-ads-official": True},
         ) as mock_hosted:
             status, body = post(wizard, "/api/providers/hosted-status", {})
@@ -1424,7 +1424,7 @@ class TestPostSetupHookInstall:
 
     def test_forwards_client_host_and_home(self, wizard: ConfigureWizard) -> None:
         """The client-authoritative payload host must reach the install
-        function (the desync ``_resolve_host`` exists to prevent), along
+        function (the desync ``resolve_host`` exists to prevent), along
         with the session home."""
         fake = MagicMock()
         fake.as_dict.return_value = {"status": "ok"}
@@ -2276,7 +2276,7 @@ class TestConfirmHostResolution:
     ROUTE = "/api/providers/confirm"
 
     def _patch(self):
-        m = patch("mureo.web.handlers.confirm_hosted_provider")
+        m = patch("mureo.web.hosted_connect.confirm_hosted_provider")
         return m
 
     def test_payload_host_wins_over_default_session(
@@ -2453,6 +2453,27 @@ class TestRestartRunner:
             handlers_mod._restart_runner(wizard)
         mock_exit.assert_called_once_with(0)
 
+    def test_ends_running_sign_ins_before_the_hard_exit(self) -> None:
+        """``os._exit`` skips ``atexit``, so the runner ends them itself."""
+        from unittest.mock import MagicMock
+
+        import mureo.web.handlers as handlers_mod
+
+        order: list[str] = []
+        with (
+            patch("mureo.web.handlers.time.sleep"),
+            patch(
+                "mureo.web.handlers.stop_all_signins",
+                side_effect=lambda: order.append("stop"),
+            ),
+            patch(
+                "mureo.web.handlers.os._exit",
+                side_effect=lambda _code: order.append("exit"),
+            ),
+        ):
+            handlers_mod._restart_runner(MagicMock())
+        assert order == ["stop", "exit"]
+
 
 @pytest.mark.unit
 class TestReexecRunner:
@@ -2479,6 +2500,25 @@ class TestReexecRunner:
             "/usr/bin/python3",
             ["/usr/bin/python3", "-m", "mureo", "configure", "--serve"],
         )
+
+    def test_ends_running_sign_ins_before_the_reexec(self) -> None:
+        """``os.execv`` skips ``atexit``, so the runner ends them itself."""
+        import mureo.web.handlers as handlers_mod
+
+        order: list[str] = []
+        with (
+            patch("mureo.web.handlers.time.sleep"),
+            patch(
+                "mureo.web.handlers.stop_all_signins",
+                side_effect=lambda: order.append("stop"),
+            ),
+            patch(
+                "mureo.web.handlers.os.execv",
+                side_effect=lambda *_args: order.append("execv"),
+            ),
+        ):
+            handlers_mod._reexec_runner()
+        assert order == ["stop", "execv"]
 
     def test_takes_no_wizard_so_it_cannot_signal_stop(self) -> None:
         """Invariant guard (the CRITICAL fix): the runner must NOT set the stop

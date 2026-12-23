@@ -28,9 +28,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess  # noqa: S404 - fixed argv, shell=False (claude mcp ...)
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -134,9 +136,37 @@ def _claude_mcp(
     )
 
 
+# Where the macOS desktop app keeps the Codex executable it ships, relative
+# to an Applications folder. An install of the desktop app alone puts no
+# ``codex`` on PATH, but this copy answers the same ``codex mcp`` commands
+# and shares ``~/.codex/config.toml``. Its Windows location is not known, so
+# no Windows path is looked up.
+_CODEX_APP_BINARY = Path("ChatGPT.app/Contents/Resources/codex-cli/bin/codex")
+
+
+def _codex_app_binaries() -> tuple[Path, ...]:
+    """Bundled Codex executables to try, in order, when PATH has none."""
+    if sys.platform != "darwin":
+        return ()
+    return (
+        Path("/Applications") / _CODEX_APP_BINARY,
+        Path.home() / "Applications" / _CODEX_APP_BINARY,
+    )
+
+
 def _codex_bin() -> str | None:
-    """Return the ``codex`` CLI path, or ``None`` if not on PATH."""
-    return shutil.which("codex")
+    """Return Codex's executable, or ``None`` when this machine has none.
+
+    ``codex`` on PATH wins; otherwise the first of
+    :func:`_codex_app_binaries` that is an executable regular file.
+    """
+    on_path = shutil.which("codex")
+    if on_path is not None:
+        return on_path
+    for candidate in _codex_app_binaries():
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
 
 
 def _codex_mcp(
@@ -402,9 +432,10 @@ def hosted_provider_connectivity(
       genuinely absent / disabled / needs-auth / failed (or the spec has
       no URL). The user must still finish the browser setup.
     - ``"unknown"`` — verification could NOT run or its answer is not
-      readable: the host CLI is absent (e.g. a Desktop-only machine, or
-      it is not on the ``mureo configure`` process PATH), the listing
-      timed out, exited non-zero or is unparsable. This is NOT "not
+      readable: the host's executable was not found (e.g. a Desktop-only
+      machine; for Codex, neither on the ``mureo configure`` process PATH
+      nor inside the macOS desktop app, see :func:`_codex_bin`), the
+      listing timed out, exited non-zero or is unparsable. This is NOT "not
       connected" — callers must not tell the user their browser login
       failed; they should offer an explicit "I verified it" path.
 
@@ -460,20 +491,31 @@ def _codex_connectivity(url: str) -> HostedConnectivity:
     releases.
     """
     if _codex_bin() is None:
-        return "unknown"  # no Codex CLI here ⇒ cannot verify
+        return "unknown"  # no Codex executable here ⇒ cannot verify
+    entries = _codex_mcp_entries()
+    if entries is None:
+        return "unknown"  # could not determine — not "not connected"
+    return _codex_endpoint_state(entries, url)
+
+
+def _codex_mcp_entries() -> list[Any] | None:
+    """The entries of ``codex mcp list --json``, or ``None`` when unreadable.
+
+    ``None`` covers a listing that timed out, could not be started, exited
+    non-zero, or is not a JSON list. Callers check :func:`_codex_bin`
+    first. Never raises for those conditions.
+    """
     try:
         completed = _codex_mcp("list", "--json", timeout=_MCP_LIST_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
-        return "unknown"  # could not determine — not "not connected"
+        return None
     if completed.returncode != 0:
-        return "unknown"
+        return None
     try:
         entries = json.loads(completed.stdout or "")
     except (ValueError, RecursionError):
-        return "unknown"
-    if not isinstance(entries, list):
-        return "unknown"
-    return _codex_endpoint_state(entries, url)
+        return None
+    return entries if isinstance(entries, list) else None
 
 
 def _codex_endpoint_state(entries: list[Any], url: str) -> HostedConnectivity:
@@ -491,8 +533,7 @@ def _codex_endpoint_state(entries: list[Any], url: str) -> HostedConnectivity:
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("enabled") is False:
             continue  # malformed, or registered but switched off in Codex
-        transport = entry.get("transport")
-        if not isinstance(transport, dict) or transport.get("url") != url:
+        if _codex_entry_url(entry) != url:
             continue
         auth_status = entry.get("auth_status")
         if isinstance(auth_status, str) and auth_status in _CODEX_SIGNED_IN:
@@ -500,6 +541,12 @@ def _codex_endpoint_state(entries: list[Any], url: str) -> HostedConnectivity:
         if auth_status != _CODEX_NOT_LOGGED_IN:
             unreadable = True
     return "unknown" if unreadable else "not_connected"
+
+
+def _codex_entry_url(entry: dict[str, Any]) -> Any:
+    """The ``transport.url`` of one ``codex mcp list --json`` entry, or ``None``."""
+    transport = entry.get("transport")
+    return transport.get("url") if isinstance(transport, dict) else None
 
 
 def is_hosted_provider_connected(spec: ProviderSpec, host: str = _HOST_CODE) -> bool:

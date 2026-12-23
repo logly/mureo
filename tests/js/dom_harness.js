@@ -568,8 +568,12 @@ function isVisible(el) {
 // The page
 // ---------------------------------------------------------------------
 
-// The dashboard bundle, in the order app.html loads it.
+// The dashboard bundle, in the order app.html loads it. The endpoint copy
+// row and the hosted Connect control load with the wizard's files there;
+// the Setup tab's TikTok row builds the control, so they come first here.
 const DASHBOARD_FILES = [
+  "connector_url_row.js",
+  "hosted_connect.js",
   "reports_logic.js",
   "reports_format.js",
   "outcome_text.js",
@@ -611,7 +615,8 @@ const DASHBOARD_FILES = [
 // The configure wizard's auth step, in app.html's order. The others must run
 // before auth_wizards.js, which reaches them through their globals: the
 // plugin-choice rule (window.MUREO_WIZARD_CHOICE), the shared endpoint copy
-// row (window.MUREO_CONNECTOR_ROW), the Meta cards
+// row (window.MUREO_CONNECTOR_ROW), the hosted Connect control
+// (window.MUREO_HOSTED_CONNECT), the Meta cards
 // (window.MUREO_AUTH_META), a plugin provider's slot pieces
 // (window.MUREO_AUTH_PLUGIN), the providers-install step
 // (window.MUREO_AUTH_INSTALL), the auth queue (window.MUREO_AUTH_QUEUE) and
@@ -619,6 +624,7 @@ const DASHBOARD_FILES = [
 const AUTH_WIZARD_FILES = [
   "wizard_provider_choice.js",
   "connector_url_row.js",
+  "hosted_connect.js",
   "auth_wizards_meta.js",
   "auth_wizards_plugin.js",
   "wizard_install_slots.js",
@@ -658,6 +664,8 @@ function loadWizardPage(routes) {
     "wizard_provider_choice.js",
     "wizard_platforms.js",
     "wizard.js",
+    // The completed step asks it whether TikTok is connected on Codex.
+    "hosted_connect.js",
   ]);
 }
 
@@ -721,6 +729,11 @@ function loadPage(routes, files) {
     createTextNode: (text) => new TextNode(text),
     querySelector: (s) => root.querySelector(s),
     querySelectorAll: (s) => root.querySelectorAll(s),
+    // `document.contains(node)`: is `node` attached to the page's tree.
+    contains: (node) => {
+      for (let n = node; n; n = n.parentNode) if (n === root) return true;
+      return false;
+    },
     addEventListener: (t, f) => root.addEventListener(t, f),
     dispatchEvent: (e) => root.dispatchEvent(e),
   };

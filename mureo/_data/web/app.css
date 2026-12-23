@@ -1690,6 +1690,12 @@ dialog[data-confirm-dialog] [data-confirm-ok] {
   line-height: 1.55;
 }
 
+/* The Connect control stacks its note above its button; the note's bottom
+   margin is sized for a note that ends its row, so the button adds the gap. */
+.hosted-connect .btn {
+  margin-top: 8px;
+}
+
 /* #728 — the skills row's staleness note reuses the sub-note above (same
    full-width second line, same muted voice: it is a "look at this", not an
    emergency). Only the command it ends on needs anything of its own, and

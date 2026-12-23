@@ -1,11 +1,10 @@
 // TikTok's hosted MCP on Codex.
 //
 // TikTok supports OAuth dynamic client registration, so Codex registers it
-// itself (`codex mcp add tiktok-ads --url ...` opens the browser sign-in).
-// The wizard and the Setup tab therefore treat TikTok on Codex like on
-// Claude Code: the wizard ends on a pending reminder with the Codex steps,
-// and the provider row reads ✓ from /api/providers/hosted-status. Meta has
-// no dynamic client registration and stays unavailable on Codex.
+// itself; the Connect control (hosted_connect.js) has it do so. The wizard
+// ends on a pending reminder pointing at that control, and the provider row
+// shows the control until /api/providers/hosted-status reads ✓. Meta has no
+// dynamic client registration and stays unavailable on Codex.
 //
 // Assertions are on keys and data attributes, never on wording: the
 // harness's MUREO.t returns the key it was handed.
@@ -58,6 +57,50 @@ test.describe("the completed step for TikTok", () => {
   }
 });
 
+test.describe("the completed step after TikTok was connected on Codex", () => {
+  /** The completed step on Codex, with hosted-status answering `answer`. */
+  async function completedWithStatus(host, answer) {
+    const page = completedStep(host, { platforms: { tiktok_ads: true } });
+    const posts = [];
+    page.sandbox.MUREO.postJson = function (url) {
+      posts.push(url);
+      return answer();
+    };
+    page.sandbox.MUREO_WIZARD.render();
+    await settle();
+    return Object.assign(page, { posts: posts });
+  }
+
+  test("drops the TikTok reminder once the hosted status reads connected", async () => {
+    const page = await completedWithStatus("codex", () =>
+      Promise.resolve({ ok: true, body: { hosted_connected: { "tiktok-ads-official": true } } })
+    );
+
+    assert.deepEqual(reminderKeys(page), []);
+    assert.deepEqual(page.posts, ["/api/providers/hosted-status"]);
+  });
+
+  for (const c of [
+    { name: "not connected", answer: () => Promise.resolve({ ok: true, body: { hosted_connected: {} } }) },
+    { name: "unreadable", answer: () => Promise.reject(new Error("offline")) },
+  ]) {
+    test("keeps the TikTok reminder when the status is " + c.name, async () => {
+      const page = await completedWithStatus("codex", c.answer);
+
+      assert.deepEqual(reminderKeys(page), ["wizard.completed.pending_tiktok_codex"]);
+    });
+  }
+
+  test("does not ask on the other hosts", async () => {
+    const page = await completedWithStatus("claude-code", () =>
+      Promise.resolve({ ok: true, body: { hosted_connected: { "tiktok-ads-official": true } } })
+    );
+
+    assert.deepEqual(reminderKeys(page), ["wizard.completed.pending_tiktok"]);
+    assert.deepEqual(page.posts, []);
+  });
+});
+
 test.describe("the completed step for official Meta on Codex", () => {
   test("stays a saved row with no connector reminder", () => {
     const page = completedStep("codex", {
@@ -104,14 +147,15 @@ function noteKeys(li) {
 }
 
 test.describe("the TikTok provider row on Codex", () => {
-  test("shows the Codex note and ✓ once Codex reports it signed in", async () => {
+  test("shows ✓ and no Connect control once Codex reports it signed in", async () => {
     const page = await providerRows("codex", {
       "meta-ads-official": false,
       "tiktok-ads-official": true,
     });
     const li = row(page, "tiktok-ads-official");
 
-    assert.deepEqual(noteKeys(li), ["dashboard.provider_tiktok_codex_note"]);
+    assert.deepEqual(noteKeys(li), []);
+    assert.equal(li.querySelector("[data-hosted-connect]"), null);
     assert.ok(li.querySelector(".mark-ok"));
     assert.deepEqual(
       page.posts.map((p) => p[0]),
@@ -119,12 +163,13 @@ test.describe("the TikTok provider row on Codex", () => {
     );
   });
 
-  test("reads ✗ while Codex reports it not signed in", async () => {
+  test("reads ✗ with the Connect control while not signed in", async () => {
     const page = await providerRows("codex", { "tiktok-ads-official": false });
     const li = row(page, "tiktok-ads-official");
 
     assert.ok(li.querySelector(".mark-no"));
     assert.equal(li.querySelector(".mark-ok"), null);
+    assert.ok(li.querySelector('[data-hosted-connect="tiktok-ads-official"]'));
   });
 });
 
@@ -164,7 +209,7 @@ test.describe("the hosted connected state follows the host", () => {
       "/api/providers/hosted-status",
     ]);
     assert.ok(codexRow.querySelector(".mark-no"));
-    assert.deepEqual(noteKeys(codexRow), ["dashboard.provider_tiktok_codex_note"]);
+    assert.ok(codexRow.querySelector("[data-hosted-connect]"));
   });
 });
 
