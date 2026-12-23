@@ -78,12 +78,16 @@ def test_install_server_block_replaces_changed(tmp_path: Path) -> None:
 
 
 @pytest.mark.unit
-def test_untagged_block_raises_conflict(tmp_path: Path) -> None:
+def test_untagged_block_is_replaced_by_tagged_region(tmp_path: Path) -> None:
+    """An untagged block of the same id is the block itself (Codex drops
+    the markers when it rewrites the file), so install replaces it in place
+    instead of appending a duplicate key."""
     cfg = _cfg(tmp_path)
     cfg.parent.mkdir(parents=True)
     cfg.write_text('[mcp_servers.mureo]\ncommand = "x"\n', encoding="utf-8")
-    with pytest.raises(cx.CodexConfigConflictError):
-        cx.install_codex_server_block(cfg, "mureo", {"command": "y", "args": []})
+    block = {"command": "y", "args": []}
+    assert cx.install_codex_server_block(cfg, "mureo", block) is True
+    assert cfg.read_text(encoding="utf-8") == cx._render_region("mureo", block)
 
 
 @pytest.mark.unit

@@ -9,9 +9,10 @@ Layers installed, mirroring the Claude Code setup:
    prompts). Invoked via ``$<command>`` or the ``/skills`` picker.
 4. Shared mureo skills as ``~/.codex/skills/mureo-*/``
 
-Idempotency is enforced via tag markers (``[mureo-mcp-config]`` /
-``[mureo-credential-guard]``) so re-running ``mureo setup codex`` is
-safe and never duplicates entries.
+Idempotency is enforced by the ``[mcp_servers.mureo]`` table itself (the
+config block is still wrapped in ``[mureo-mcp-config]`` tag comments) and
+by the ``[mureo-credential-guard]`` tag on the hooks, so re-running
+``mureo setup codex`` is safe and never duplicates entries.
 
 The credential guard templates are shared with the Claude Code installer
 via :mod:`mureo.credential_guard` (see that module for the blocking
@@ -40,6 +41,8 @@ from typing import Any
 
 from mureo import credential_guard
 from mureo.cli import _skill_paths
+from mureo.web.codex_mcp import is_codex_server_installed
+from mureo.web.codex_table import misspelled_header_present
 
 logger = logging.getLogger(__name__)
 
@@ -115,38 +118,30 @@ def _credential_guard_hooks() -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-class CodexMcpConflictError(Exception):
-    """Existing ``[mcp_servers.mureo]`` block lacks the mureo tag marker.
-
-    Appending would create a duplicate TOML key that Codex will reject.
-    The installer refuses to guess whether the existing block is stale,
-    hand-authored, or from a prior mureo version; the operator must
-    reconcile it manually.
-    """
-
-
 def install_codex_mcp_config() -> Path | None:
     """Append a tagged ``[mcp_servers.mureo]`` block to ``~/.codex/config.toml``.
 
     Preserves all existing content. Returns the config path on first
-    install, or ``None`` when the tagged block is already present
-    (idempotent). Raises :class:`CodexMcpConflictError` if an untagged
-    ``[mcp_servers.mureo]`` already exists so a TOML duplicate-key error
-    surfaces at setup time, not the first Codex launch.
+    install, or ``None`` when the mureo server is already registered
+    (idempotent). Registration is decided from the ``[mcp_servers.mureo]``
+    table (a trailing comment on the header allowed), not from the tag:
+    Codex's own ``codex mcp add`` / ``remove`` rewrite the file and drop
+    comments, and ``mureo configure`` may remove the table while leaving
+    these tag lines behind. Appending next to an existing table would create
+    a duplicate TOML key that Codex rejects; a file with only stale tag
+    lines gets the block appended. A header that names the id in another
+    spelling (``[mcp_servers."mureo"]``) is the same TOML table, so it also
+    counts as registered.
     """
     config = Path.home() / ".codex" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
 
     existing = config.read_text(encoding="utf-8") if config.exists() else ""
-    if _MCP_TAG in existing:
+    if is_codex_server_installed(config, "mureo") or misspelled_header_present(
+        existing, "mureo"
+    ):
         logger.info("Codex MCP config already installed: %s", config)
         return None
-    if "[mcp_servers.mureo]" in existing:
-        raise CodexMcpConflictError(
-            f"An untagged [mcp_servers.mureo] block already exists in {config}. "
-            "Remove it and re-run `mureo setup codex`, or add the tag marker "
-            f"(# >>> {_MCP_TAG} >>> ... # <<< {_MCP_TAG} <<<) to adopt it."
-        )
 
     separator = "" if existing.endswith("\n") or not existing else "\n"
     _atomic_write_text(config, existing + separator + _MCP_CONFIG_BLOCK)

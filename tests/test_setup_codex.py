@@ -15,10 +15,15 @@ from pathlib import Path
 import pytest
 
 from mureo.cli.setup_codex import (  # noqa: I001
-    CodexMcpConflictError,
+    _MCP_CONFIG_BLOCK,
     install_codex_credential_guard,
     install_codex_mcp_config,
     install_codex_skills,
+)
+from mureo.web.codex_mcp import (
+    is_codex_server_installed,
+    remove_codex_mcp_block,
+    set_mureo_disable_env_codex,
 )
 
 
@@ -70,21 +75,90 @@ class TestInstallCodexMcpConfig:
         text = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
         assert text.count("[mcp_servers.mureo]") == 1
 
-    def test_untagged_block_raises_conflict(self, home: Path) -> None:
-        """An existing [mcp_servers.mureo] without the tag marker is refused
-        instead of silently appending a duplicate TOML key."""
+    def test_untagged_block_counts_as_installed(self, home: Path) -> None:
+        """An existing [mcp_servers.mureo] without the tag marker is the
+        mureo server already (Codex drops comments when it rewrites the
+        file), so nothing is appended and no duplicate TOML key appears."""
         config = home / ".codex" / "config.toml"
         config.parent.mkdir(parents=True)
-        config.write_text(
-            '[mcp_servers.mureo]\ncommand = "legacy-mureo"\n',
-            encoding="utf-8",
+        text = (
+            '# keep\n[mcp_servers.mureo]\ncommand = "legacy-mureo"\n\n'
+            '[mcp_servers.mureo.env]\nMUREO_DISABLE_META_ADS = "1"\n'
         )
+        config.write_text(text, encoding="utf-8")
 
-        with pytest.raises(CodexMcpConflictError, match="untagged"):
-            install_codex_mcp_config()
+        assert install_codex_mcp_config() is None
+        assert config.read_text(encoding="utf-8") == text
 
-        # File untouched.
-        assert 'command = "legacy-mureo"' in config.read_text(encoding="utf-8")
+    def test_header_with_trailing_comment_counts_as_installed(self, home: Path) -> None:
+        config = home / ".codex" / "config.toml"
+        config.parent.mkdir(parents=True)
+        text = '[mcp_servers.mureo] # mine\ncommand = "x"\n'
+        config.write_text(text, encoding="utf-8")
+
+        assert install_codex_mcp_config() is None
+        assert config.read_text(encoding="utf-8") == text
+
+    @pytest.mark.parametrize(
+        "existing",
+        [
+            '[mcp_servers.mureo.env]\nK = "v"\n',
+            '[mcp_servers.mureo2]\ncommand = "x"\n',
+            '# [mcp_servers.mureo]\n[mcp_servers.other]\ncommand = "x"\n',
+            'notes = """\n[mcp_servers.mureo]\n"""\n',
+            "# >>> [mureo-mcp-config] >>>\n# <<< [mureo-mcp-config] <<<\n",
+        ],
+    )
+    def test_no_mureo_table_gets_the_block_appended(
+        self, home: Path, existing: str
+    ) -> None:
+        """A sub-table, a longer id, a commented-out or quoted header, or tag
+        lines left without their table do not register the server."""
+        config = home / ".codex" / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(existing, encoding="utf-8")
+
+        assert install_codex_mcp_config() == config
+        assert config.read_text(encoding="utf-8") == existing + _MCP_CONFIG_BLOCK
+
+    @pytest.mark.parametrize(
+        "existing",
+        [
+            '# """\n\n[mcp_servers.mureo]\ncommand = "x"\n',
+            'x = "\'\'\'"\n\n[mcp_servers.mureo]\ncommand = "x"\n',
+            'n = """\nit\'\'\'s\n"""\n\n[mcp_servers.mureo]\ncommand = "x"\n',
+            'x = """a \\""" b"""\n\n[mcp_servers.mureo]\ncommand = "x"\n',
+            '\ufeff[mcp_servers.mureo]\ncommand = "x"\n',
+            '[mcp_servers."mureo"]\ncommand = "x"\n',
+        ],
+    )
+    def test_existing_mureo_table_is_not_appended_again(
+        self, home: Path, existing: str
+    ) -> None:
+        """A triple quote that leaves no string open, a BOM before the header,
+        or a quoted id still name the registered server table."""
+        config = home / ".codex" / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(existing, encoding="utf-8")
+
+        assert install_codex_mcp_config() is None
+        assert config.read_text(encoding="utf-8") == existing
+
+    def test_reinstalls_after_configure_toggled_and_removed_it(
+        self, home: Path
+    ) -> None:
+        """``mureo configure`` edits the CLI's block as an untagged table and
+        its removal leaves the CLI's tag lines; setup must register again."""
+        config = home / ".codex" / "config.toml"
+        assert install_codex_mcp_config() == config
+        assert set_mureo_disable_env_codex(config, "MUREO_DISABLE_GA4") is True
+        assert remove_codex_mcp_block(config) is True
+        stale = "# >>> [mureo-mcp-config] >>>\n# <<< [mureo-mcp-config] <<<\n"
+        assert config.read_text(encoding="utf-8") == stale
+
+        assert install_codex_mcp_config() == config
+        assert config.read_text(encoding="utf-8") == stale + _MCP_CONFIG_BLOCK
+        assert is_codex_server_installed(config, "mureo") is True
 
 
 _STALE_GUARD_CMD = (
