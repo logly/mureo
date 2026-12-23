@@ -576,7 +576,11 @@ mureo auth upgrade-google
 Google Ads: Authenticated (customer_id: 0000000000)
 Meta Ads: Authenticated (account_id: act_0000000000)
 Amazon Ads: Not authenticated
+
+These lines cover only the built-in Google Ads / Meta Ads / Amazon Ads credentials. An account configured through a plugin's own tool family is not listed here; a successful read with that tool family is the check.
 ```
+
+`mureo auth status` が示すのは、組み込みの Google Ads / Meta Ads / Amazon Ads の認証情報(有効な認証情報ストアと、環境変数による代替)だけです。プラグイン独自のツール群(組み込みの媒体を独自のツール接頭辞で提供するもの)で設定したアカウントはここに出ないため、"Not authenticated" と表示されても MCP ツールがそのアカウントに届かないとは限りません。その媒体を提供するツール群での読み取りが成功すれば接続できています。
 
 `mureo auth check-google` の出力例:
 
