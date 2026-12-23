@@ -89,7 +89,8 @@
       setStatus("wizard.providers_install.still_needs_credentials");
     } else {
       let key = "wizard.providers_install.failed";
-      let detail = outcome.ok ? res.body.detail || st : outcome.code || "request_failed";
+      const code = MUREO.failureCodeText(outcome.code || "request_failed");
+      let detail = outcome.ok ? res.body.detail || st : code;
       if (outcome.code === "installer_missing") { // detail: the executable
         key = "wizard.providers_install.installer_missing";
         detail = outcome.body.detail || "unknown";
@@ -263,7 +264,7 @@
       if (outcome.code === "installer_missing") { // detail: the executable
         return ctx.fail(outcome.body.detail, "wizard.providers_install.installer_missing");
       }
-      return ctx.fail(outcome.code || "request_failed"); // error, then detail
+      return ctx.fail(MUREO.failureCodeText(outcome.code || "request_failed"));
     }
     const st = outcome.body.status;
     if (st === "ok" || st === "noop") { // noop: already registered

@@ -23,6 +23,7 @@ _STATIC_ALLOWLIST: tuple[str, ...] = (
     "app.html",
     "app.css",
     "app.js",
+    "connection.js",
     "landing.js",
     "wizard_provider_choice.js",
     "wizard_platforms.js",

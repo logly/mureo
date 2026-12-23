@@ -1397,6 +1397,56 @@ label > small {
   color: #ffffff;
 }
 
+/* The configure server has stopped, or came back as another version
+   (connection.js). Pinned across the top, above the sticky header, until
+   the server is back or the page is reloaded; the warn tint says
+   "act on this" without reading as an error the page made. */
+.connection-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  padding: 12px clamp(16px, 4vw, 40px);
+  background: var(--warn-tint);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--ink);
+  font-size: var(--type-body-size);
+  box-shadow: var(--shadow-md);
+}
+
+/* Room for the bar while it shows: connection.js publishes its height. */
+body {
+  padding-top: var(--connection-banner-height, 0px);
+}
+
+.app-header {
+  top: var(--connection-banner-height, 0px);
+}
+
+.connection-banner[hidden],
+.connection-banner-state[hidden] {
+  display: none;
+}
+
+.connection-banner-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.connection-banner code {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--warn-line);
+}
+
 @keyframes toastIn {
   from {
     opacity: 0;

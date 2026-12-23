@@ -49,6 +49,14 @@ DEFAULT_CONFIGURE_PORT = 7613
 #: mistaken for a mureo instance.
 PING_APP_NAME: Final[str] = "mureo-configure"
 
+# #241 — the installed mureo version reported by ``GET /api/ping`` and
+# ``POST /api/heartbeat``, read once at import from ``__version__`` (no
+# ``importlib.metadata`` round-trip per request).
+try:
+    from mureo import __version__ as mureo_version
+except Exception:  # noqa: BLE001 — never let a version lookup break import
+    mureo_version = "unknown"
+
 #: Filename under ``~/.mureo`` holding the active-port state.
 STATE_FILENAME: Final[str] = "configure.json"
 
@@ -163,6 +171,7 @@ def read_state_file(home: Path) -> dict[str, Any] | None:
 __all__ = [
     "PING_APP_NAME",
     "STATE_FILENAME",
+    "mureo_version",
     "probe_mureo_instance",
     "read_state_file",
     "state_file_path",

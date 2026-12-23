@@ -16,6 +16,7 @@ Routes
 ``GET  /api/updates``            → available mureo/plugin updates (pip)
 ``POST /api/upgrade``            → upgrade mureo + plugins (server-derived)
 ``GET  /api/oauth/<p>/status``   → per-provider OAuth flags
+``POST /api/heartbeat``          → the page is open (pushes the idle stop back)
 ``POST /api/locale``             → set session locale (en|ja)
 ``POST /api/host``               → set Claude application host
 ``POST /api/setup/basic``        → run mureo_mcp / hook / skills
@@ -140,12 +141,13 @@ from mureo.web.extensions import (
     NAME_PATTERN,
     SUBPATH_PATTERN,
 )
+from mureo.web.heartbeat import post_heartbeat
 from mureo.web.hosted_connect import (
     post_providers_confirm,
     post_providers_connect,
     post_providers_hosted_status,
 )
-from mureo.web.instance import PING_APP_NAME
+from mureo.web.instance import PING_APP_NAME, mureo_version
 from mureo.web.native_picker import pick_directory, pick_file
 from mureo.web.ops_history_api import serve_ops_history
 from mureo.web.ops_history_setting import (
@@ -296,15 +298,6 @@ def _request_interactive_reexec() -> None:
         name="mureo-interactive-reexec",
         daemon=True,
     ).start()
-
-
-# #241 — the installed mureo version reported by ``GET /api/ping``, read once
-# at import from ``__version__`` (no ``importlib.metadata`` round-trip per
-# request); the ping body carries only this + the app name, nothing else.
-try:
-    from mureo import __version__ as mureo_version
-except Exception:  # noqa: BLE001 — never let a version lookup break import
-    mureo_version = "unknown"
 
 
 # Regex on path: /api/oauth/<provider>/status or /start
@@ -729,12 +722,11 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         send_error_json(self, 404, "not_found")
 
     def do_POST(self) -> None:  # noqa: N802
-        # #766 — drain the body BEFORE any gate answers. Writing a 403
-        # and closing while the client is still sending its body aborts
-        # the connection on Windows (WinError 10053), so the client sees
-        # a socket error instead of the status. Keep the read first; the
-        # checks below preserve the original order (host → size → json →
-        # csrf). ``read_body`` caps at MAX_BODY_BYTES, so this is bounded.
+        # #766 — drain the body BEFORE any gate answers: a 403 sent while the
+        # client is still sending aborts the connection on Windows (WinError
+        # 10053), and the client sees a socket error instead of the status.
+        # The checks below keep their order (host → size → json → csrf);
+        # ``read_body`` caps at MAX_BODY_BYTES, so the read is bounded.
         body = read_body(self)
         if not self._host_ok():
             return
@@ -749,6 +741,7 @@ class ConfigureHandler(BaseHTTPRequestHandler):
         if not compare_csrf(csrf_supplied, self.wizard.session.csrf_token):
             send_error_json(self, 403, "csrf_invalid")
             return
+        self.wizard.note_activity()  # only a gated POST keeps the server up
 
         path = self.path.split("?", 1)[0]
         route = self._POST_ROUTES.get(path)
@@ -2255,6 +2248,7 @@ class ConfigureHandler(BaseHTTPRequestHandler):
             self, payload
         ),
         "/api/shutdown": _post_shutdown,
+        "/api/heartbeat": post_heartbeat,
         "/api/pick/directory": _post_pick_directory,
         "/api/pick/file": _post_pick_file,
     }

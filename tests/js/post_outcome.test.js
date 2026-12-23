@@ -145,6 +145,22 @@ test.describe("demo / BYOD show the message for a refusal code", function () {
     );
   });
 
+  const UNREACHABLE = { ok: false, status: 0, body: { error: "server_unreachable" } };
+
+  test.it("a demo against a stopped server says it is not running", async function () {
+    assert.equal(
+      await createDemo(UNREACHABLE),
+      "dashboard.demo_failed|detail=connection.unreachable"
+    );
+  });
+
+  test.it("an import against a stopped server says it is not running", async function () {
+    assert.equal(
+      await importBundle(UNREACHABLE),
+      "dashboard.byod_import_failed|detail=connection.unreachable"
+    );
+  });
+
   test.it("an import that got no JSON back names that, not 'error'", async function () {
     assert.equal(
       await importBundle({ ok: false, status: 502, body: null }),

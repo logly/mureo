@@ -112,7 +112,7 @@
 
   function failureText(table, outcome) {
     const code = outcome.code || "request_failed";
-    return table[code] ? MUREO.t(table[code]) : code;
+    return table[code] ? MUREO.t(table[code]) : MUREO.failureCodeText(code);
   }
 
   // ----- Demo section -------------------------------------------------

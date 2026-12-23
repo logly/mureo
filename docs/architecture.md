@@ -466,6 +466,11 @@ mureo/
     │                        #   send_steps for the multi-step routes: 200 per-step envelope, or
     │                        #   500 basic_setup_failed / basic_clear_failed + "steps" when every
     │                        #   step failed (#891)
+    ├── heartbeat.py         # POST /api/heartbeat: {"status": "ok", "version"}. Every gated POST
+    │                        #   is activity (do_POST → ConfigureWizard.note_activity), and
+    │                        #   server.py stops after --timeout-seconds without any; the page's
+    │                        #   side is _data/web/connection.js (heartbeat every 30 s, the
+    │                        #   "server has stopped" bar, reload on a version change)
     ├── hosted_connect.py    # The hosted-provider routes (POST /api/providers/confirm, /connect,
     │                        #   /hosted-status), served from here as handler + payload functions;
     │                        #   connect maps providers.hosted_signin's outcome to an ActionResult

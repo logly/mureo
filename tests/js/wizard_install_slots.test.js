@@ -24,6 +24,9 @@ const SA_PATH = "/keys/service-account.json";
 // A postJson answer that fails at the network layer.
 const DOWN = Object.freeze({ down: true });
 
+// What postJson resolves with when the configure server has stopped.
+const UNREACHABLE = Object.freeze({ ok: false, status: 0, body: { error: "server_unreachable" } });
+
 // Templates that carry {detail}, so a test sees which detail was inserted.
 const DETAIL_TEMPLATES = {
   "wizard.providers_install.failed": "failed:{detail}",
@@ -407,6 +410,18 @@ test.describe("the Install button and each install answer", () => {
     assert.equal(GOOGLE_ID in env.state.providerInstalled, false);
   });
 
+  test("a stopped server is named in words, not by its code", async () => {
+    const env = await clickInstall(
+      googleState(),
+      "google_ads",
+      { [INSTALL_URL]: [UNREACHABLE] },
+      DETAIL_TEMPLATES
+    );
+
+    assert.equal(env.statusLine.textContent, "failed:connection.unreachable");
+    assert.equal(env.button.disabled, false);
+  });
+
   test("a pending install disables the button and says it is installing", async () => {
     const pending = deferred();
     const env = await clickInstall(googleState(), "google_ads", {
@@ -450,6 +465,13 @@ test.describe("save and retry on the service-account card", () => {
     const env = await retryWithPath({ [INSTALL_URL]: [DOWN] }, DETAIL_TEMPLATES);
 
     assert.equal(env.cardStatus.textContent, "failed:network_error");
+    assert.equal(env.retry.disabled, false);
+  });
+
+  test("a retried install against a stopped server says it is not running", async () => {
+    const env = await retryWithPath({ [INSTALL_URL]: [UNREACHABLE] }, DETAIL_TEMPLATES);
+
+    assert.equal(env.cardStatus.textContent, "failed:connection.unreachable");
     assert.equal(env.retry.disabled, false);
   });
 

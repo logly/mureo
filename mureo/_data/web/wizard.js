@@ -33,15 +33,15 @@
     }
   }
 
-  // Push the host to the server, retrying once, and surfacing a toast
-  // instead of silently swallowing a persistent failure (a silent
-  // failure is exactly what routed a Desktop user down the Code path).
+  // Push the host to the server, retrying once when it cannot be reached and
+  // then surfacing a toast instead of silently swallowing the failure (a
+  // silent failure is exactly what routed a Desktop user down the Code path).
   function syncHostToServer(host, retried) {
     return MUREO.postJson("/api/host", { host: host })
       .then(function (res) {
+        if (MUREO.postOutcome(res).code === "server_unreachable") throw new Error();
         if (!res || !res.ok) return null;
-        // A failure inside the refresh is not a failed host sync: it must
-        // not reach the retry below, which would post the host again.
+        // A refresh failure is not a failed sync: it must not reach the retry.
         return refreshStatusForHost(host).catch(function (err) {
           console.error("status refresh failed", err);
         });

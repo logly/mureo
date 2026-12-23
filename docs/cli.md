@@ -195,7 +195,7 @@ mureo learn tiers                             # which knowledge tiers are config
 
 ## Configure UI & Always-On Service
 
-`mureo configure` normally runs the browser UI on demand and stops when idle. To keep it running across reboots — so the dashboard (including the read-only **Reports** tab) is always reachable — register it as a user-level auto-start service.
+`mureo configure` normally runs the browser UI on demand and stops when idle: after `--timeout-seconds` (default 600) without activity from the page. An open page keeps it running: it reports in every 30 seconds, so a `--timeout-seconds` below about a minute can stop the server while the page is open. If it does stop, the page says so; run `mureo configure` again and the open page reconnects by itself when the server comes back on the same address (it asks you to reload if mureo was updated in between). A server on a different port (`--port 0`, or the fallback when the fixed port is taken) opens a new page instead. To keep it running across reboots — so the dashboard (including the read-only **Reports** tab) is always reachable — register it as a user-level auto-start service.
 
 ```bash
 # Open the configure UI (or surface the already-running one)
@@ -203,7 +203,8 @@ mureo configure
 mureo open                 # bring an already-running configure UI to the front
 mureo open --url-only      # print the dashboard URL without opening a browser
 mureo configure --no-browser          # start the UI without opening a browser tab
-mureo configure --timeout-seconds 1200  # auto-stop cap (default 600; ignored under --serve)
+mureo configure --timeout-seconds 1200  # auto-stop after this long without activity (default 600; ignored under --serve;
+                                        # an open page reports in every 30 s, so keep it above about a minute)
 
 # Run headless as a long-lived daemon (no browser, no idle timeout).
 # This is what the service backend invokes; you rarely run it by hand.
@@ -222,7 +223,7 @@ Notes:
 - **Windows**: `mureo service install` registers an on-logon Scheduled Task limited to your own user account, so a normal (non-elevated) shell is enough, and the task runs at logon with your normal rights. The task may start on battery, is not stopped when the computer switches to battery, and has no run-time limit. If an earlier version was installed from an elevated shell and `mureo service uninstall` or `mureo service install` fails with an access-denied error, run `mureo service uninstall` once from a PowerShell opened via *Run as administrator*, then `mureo service install` from a normal shell.
 - After upgrading mureo, run `mureo service restart` so the running daemon picks up the new code (Task Scheduler and the supervisors do not relaunch a cleanly-exited process automatically on every platform).
 - The service definition records the `PATH` of the shell that ran `mureo service install`, so the daemon finds `pipx`, `npm` and other tools the way your shell does. If you install such a tool later, or `mureo configure` reports that one is not found, run `mureo service install` again: it overwrites the definition and restarts the daemon on macOS and Linux. `mureo service restart` alone keeps the old definition. The recorded `PATH` is a snapshot: entries that disappear later (a removed virtualenv or version-manager shim directory) are not followed, so run `mureo service install` again after such changes.
-- The configure dashboard's **About** tab also has a **Restart configure** button that does the same thing from the browser: a managed service restarts via its supervisor, while an interactive `mureo configure` restarts itself in place. The page waits for the server to come back and reloads automatically.
+- The configure dashboard's **About** tab also has a **Restart configure** button that does the same thing from the browser: a managed service restarts via its supervisor, while an interactive `mureo configure` restarts itself in place. The page waits for the server to come back and reloads once it is back; if it is not back within a minute, the page says the restart could not be confirmed and goes back to watching the server.
 
 ### Configure log
 
