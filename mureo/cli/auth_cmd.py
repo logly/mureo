@@ -22,6 +22,7 @@ from mureo.auth import (
     load_google_ads_credentials,
     load_meta_ads_credentials,
 )
+from mureo.cli._credential_scope import AUTH_STATUS_SCOPE
 from mureo.core.ga4_adc import store_has_managed_ga4
 from mureo.core.runtime_context import runtime_credentials_path
 
@@ -49,7 +50,7 @@ def _amazon_token_shape(creds: AmazonAdsCredentials) -> str:
             if creds.access_token
             else "refresh token stored (access token minted automatically)"
         )
-    return "access token stored (no refresh pair — renew it manually)"
+    return "access token stored (no refresh pair; renew it manually)"
 
 
 def _meta_token_lifetime(creds: MetaAdsCredentials) -> str:
@@ -112,6 +113,9 @@ def auth_status() -> None:
         )
     else:
         typer.echo("Amazon Ads: Not authenticated")
+
+    typer.echo("")
+    typer.echo(AUTH_STATUS_SCOPE)
 
 
 @auth_app.command("check-google")  # type: ignore[untyped-decorator, unused-ignore]

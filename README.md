@@ -338,6 +338,8 @@ mureo auth check-google
 mureo auth check-meta
 ```
 
+These commands cover only the built-in Google Ads / Meta Ads / Amazon Ads credentials. An account configured through a plugin's own tool family is not listed in them; a successful read with that tool family is the check.
+
 Full schema, environment-variable reference, and per-host setup: **[Authentication Guide →](docs/authentication.md)**
 
 ### Strategy context

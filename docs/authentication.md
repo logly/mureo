@@ -578,7 +578,11 @@ Example output for `mureo auth status`:
 Google Ads: Authenticated (customer_id: 0000000000)
 Meta Ads: Authenticated (account_id: act_0000000000)
 Amazon Ads: Not authenticated
+
+These lines cover only the built-in Google Ads / Meta Ads / Amazon Ads credentials. An account configured through a plugin's own tool family is not listed here; a successful read with that tool family is the check.
 ```
+
+`mureo auth status` covers only the built-in Google Ads / Meta Ads / Amazon Ads credentials (the active credential store, with the environment-variable fallback). An account configured through a plugin's own tool family (a plugin can serve a built-in platform under its own tool prefix) is not listed, so a "Not authenticated" line there does not mean the MCP tools cannot reach the account. A successful read with the tool family that serves the platform is the check.
 
 Example output for `mureo auth check-google`:
 
