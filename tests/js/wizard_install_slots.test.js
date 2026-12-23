@@ -523,7 +523,7 @@ test.describe("the TikTok hosted card", () => {
   const notes = [
     { host: "claude-code", note: "dashboard.provider_tiktok_oauth_note", row: true },
     { host: "claude-desktop", note: "dashboard.provider_tiktok_desktop_note", row: true },
-    { host: "codex", note: "dashboard.provider_tiktok_codex_note", row: false },
+    { host: "codex", note: "dashboard.provider_tiktok_codex_note", row: true },
   ];
   for (const c of notes) {
     test("on " + c.host + " shows its own note", () => {

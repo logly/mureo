@@ -268,7 +268,10 @@ CATALOG: tuple[ProviderSpec, ...] = (
             "mureo does not register it locally — add it as a Claude.ai "
             "connector (mureo prints the steps). TikTok also documents "
             "direct registration as a remote HTTP MCP server, which "
-            "advanced users can configure manually. Public beta."
+            "advanced users can configure manually. On Codex, register it "
+            "with `codex mcp add tiktok-ads --url "
+            "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer`, "
+            "which opens the browser sign-in. Public beta."
         ),
         coexists_with_mureo_platform=None,
     ),

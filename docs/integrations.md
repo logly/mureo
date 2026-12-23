@@ -171,11 +171,20 @@ claude mcp add --transport http tiktok-ads \
 
 Then run `/mcp` in Claude Code, select `tiktok-ads`, choose **Authenticate**, and sign in with your **TikTok for Business** account. `mureo configure` and `mureo providers add tiktok-ads-official` do not register it locally; they print the steps to add it as a Claude.ai custom connector instead (requires a paid Claude plan), and the dashboard reflects the connected state. `claude mcp add` above is the manual alternative.
 
-> **Note**: The official TikTok MCP is in beta; its tool surface may change. On **Claude Desktop**, add it via **Settings → Connectors → Add custom connector** with the URL above; on **Codex** it is not yet wired.
+On **Codex**, register it the same way with the Codex CLI. Codex detects TikTok's OAuth support and opens the browser sign-in right away:
+
+```bash
+codex mcp add tiktok-ads \
+  --url https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer
+```
+
+Sign in with your **TikTok for Business** account in the browser window it opens. If the sign-in was interrupted, run `codex mcp login tiktok-ads`. When `mureo configure` runs for Codex, the dashboard and the setup wizard show these steps, and the dashboard reads the connected state from `codex mcp list --json`.
+
+> **Note**: The official TikTok MCP is in beta; its tool surface may change. On **Claude Desktop**, add it via **Settings → Connectors → Add custom connector** with the URL above.
 
 ### Authentication
 
-Interactive browser OAuth via your TikTok for Business account on first connect. mureo never stores or handles a TikTok token — Claude Code (or a Claude.ai custom connector) brokers the sign-in. These credentials are separate from your other platform credentials.
+Interactive browser OAuth via your TikTok for Business account on first connect. mureo never stores or handles a TikTok token — the AI host brokers the sign-in: Claude Code or a Claude.ai custom connector, or the Codex CLI on Codex. These credentials are separate from your other platform credentials.
 
 ## Amazon Ads
 

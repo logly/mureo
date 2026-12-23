@@ -183,6 +183,63 @@ def test_clear_all_removes_codex_skills_not_claude(home: Path) -> None:
     assert not (bundled & remaining)
 
 
+def _listing_by_cli(monkeypatch: pytest.MonkeyPatch, codex_stdout: str) -> None:
+    """``claude mcp list`` reports Meta connected, ``codex mcp list --json``
+    answers ``codex_stdout``; a guard reading the wrong host's listing
+    would therefore see the opposite answer."""
+    from types import SimpleNamespace
+
+    claude_stdout = "claude.ai MetaAds: https://mcp.facebook.com/ads - ✓ Connected\n"
+
+    def fake_run(argv: list[str], **_: object) -> SimpleNamespace:
+        stdout = codex_stdout if argv[0].endswith("codex") else claude_stdout
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(
+        "mureo.providers.config_writer.shutil.which",
+        lambda name: f"/usr/bin/{name}",
+    )
+    monkeypatch.setattr("mureo.providers.config_writer.subprocess.run", fake_run)
+
+
+@pytest.mark.unit
+def test_meta_official_refused_when_codex_listing_has_no_meta(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Codex the switch reads Codex's own listing, the same one the
+    dashboard row reads, so a Meta connector visible only to Claude Code
+    does not let the native tools step aside in the Codex config."""
+    sa.install_mureo_mcp(home=home, host="codex")
+    _listing_by_cli(monkeypatch, "[]")
+
+    refused = sa.set_native_preference("meta_ads", True, home=home, host="codex")
+
+    assert refused.status == "error"
+    assert (refused.code, refused.http_status) == ("connector_not_connected", 400)
+    disable = collect_status("codex", home=home).as_dict()["mureo_disable"]
+    assert disable["meta_ads"] is False
+    assert "MUREO_DISABLE_META_ADS" not in _config(home).read_text()
+
+
+@pytest.mark.unit
+def test_meta_official_guard_probes_the_running_host(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sa.install_mureo_mcp(home=home, host="codex")
+    seen: list[tuple[str, str]] = []
+
+    def probe(spec: object, host: str = "claude-code") -> bool:
+        seen.append((getattr(spec, "id", ""), host))
+        return False
+
+    monkeypatch.setattr(
+        "mureo.providers.config_writer.is_hosted_provider_connected", probe
+    )
+    sa.set_native_preference("meta_ads", True, home=home, host="codex")
+
+    assert seen == [("meta-ads-official", "codex")]
+
+
 # What ``codex mcp add`` leaves behind: every begin marker is gone and the
 # mureo and provider blocks are plain tables (Codex CLI 0.160.0).
 _REWRITTEN_BY_CODEX = """\

@@ -173,6 +173,7 @@ class TestTikTokWizardKeysParity:
         "wizard.platforms.tiktok_ads",
         "wizard.provider_banner.tiktok_ads",
         "wizard.completed.pending_tiktok",
+        "wizard.completed.pending_tiktok_codex",
     )
 
     def test_keys_present_and_nonempty_in_both_locales(self) -> None:
@@ -187,8 +188,26 @@ class TestTikTokWizardKeysParity:
 
     def test_prose_reminder_is_distinct_translation(self) -> None:
         data = _load_i18n()
-        key = "wizard.completed.pending_tiktok"
-        assert data["en"][key] != data["ja"][key], f"{key} not localized"
+        for key in (
+            "wizard.completed.pending_tiktok",
+            "wizard.completed.pending_tiktok_codex",
+        ):
+            assert data["en"][key] != data["ja"][key], f"{key} not localized"
+
+    def test_codex_texts_give_the_codex_commands(self) -> None:
+        """On Codex TikTok is registered with ``codex mcp add`` (DCR), so
+        both Codex texts carry that command and the ``codex mcp login``
+        retry, never the Claude Code ``/mcp`` step."""
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            for key in (
+                "dashboard.provider_tiktok_codex_note",
+                "wizard.completed.pending_tiktok_codex",
+            ):
+                text = data[locale][key]
+                assert "codex mcp add tiktok-ads --url " in text, (locale, key)
+                assert "codex mcp login tiktok-ads" in text, (locale, key)
+                assert "/mcp" not in text, (locale, key)
 
 
 @pytest.mark.unit

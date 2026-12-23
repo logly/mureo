@@ -603,10 +603,11 @@
       STATE.platforms.meta_ads &&
       STATE.providerChoice.meta_ads === "official";
     // TikTok's hosted MCP always needs a post-wizard step (browser OAuth
-    // via `claude mcp add` on Code / a connector on Desktop), so it is
-    // surfaced as a pending reminder rather than a "saved" summary row.
-    // Not applicable on Codex, where it is not wired.
-    const tiktokPending = STATE.host !== "codex" && STATE.platforms.tiktok_ads;
+    // via `claude mcp add` on Code, `codex mcp add` on Codex, a connector
+    // on Desktop), so it is a pending reminder, never a "saved" row.
+    const tiktokPendingKey = STATE.host === "codex"
+      ? "wizard.completed.pending_tiktok_codex"
+      : "wizard.completed.pending_tiktok";
     // Amazon's tools come from a locally generated manifest, so saved
     // credentials alone do not yet expose a single tool. That is a real
     // remaining step on every host — surfaced as a reminder rather than a
@@ -618,8 +619,7 @@
     offeredPlatforms().forEach(function (p) {
       if (!STATE.platforms[p]) return;
       if (p === "meta_ads" && metaPending) return;
-      // TikTok is never a "saved" row: pending (Code/Desktop) → shown as a
-      // reminder below; on Codex it is omitted (not available there).
+      // TikTok is never a "saved" row: it is the reminder below.
       if (p === "tiktok_ads") return;
       if (p === "amazon_ads" && amazonPending) return;
       summary.appendChild(buildCompletedRow(p));
@@ -639,15 +639,15 @@
       reminder.appendChild(body);
       wrap.appendChild(reminder);
     }
-    if (tiktokPending) {
+    if (STATE.platforms.tiktok_ads) {
       const reminder = document.createElement("div");
       reminder.className = "wizard-pending-reminder";
       const head = document.createElement("strong");
       head.textContent = MUREO.t("wizard.platforms.tiktok_ads");
       head.setAttribute("data-i18n", "wizard.platforms.tiktok_ads");
       const body = document.createElement("span");
-      body.textContent = MUREO.t("wizard.completed.pending_tiktok");
-      body.setAttribute("data-i18n", "wizard.completed.pending_tiktok");
+      body.textContent = MUREO.t(tiktokPendingKey);
+      body.setAttribute("data-i18n", tiktokPendingKey);
       reminder.appendChild(head);
       reminder.appendChild(body);
       wrap.appendChild(reminder);

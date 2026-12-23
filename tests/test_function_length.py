@@ -335,7 +335,6 @@ KNOWN_OVER_LIMIT: dict[tuple[str, str], int] = {
     ("mureo/policy/pattern_scan.py", "_scan"): 122,
     ("mureo/policy/strategy_gate.py", "evaluate_guardrails"): 244,
     ("mureo/providers/config_writer.py", "add_provider_to_claude_settings"): 97,
-    ("mureo/providers/config_writer.py", "hosted_provider_connectivity"): 61,
     ("mureo/providers/mureo_env.py", "add_provider_and_disable_in_mureo"): 64,
     ("mureo/providers/mureo_env.py", "set_mureo_disable_env"): 53,
     ("mureo/rollback/executor.py", "execute_rollback"): 131,
