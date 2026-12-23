@@ -57,7 +57,7 @@
     let res;
     try {
       // Send the client's known host so the server self-heals a stale/reset
-      // session host (see handlers._resolve_host).
+      // session host (see handlers.resolve_host).
       res = await MUREO.postJson("/api/setup/basic/clear", {
         host: MUREO.state.status && MUREO.state.status.host,
       });

@@ -205,7 +205,7 @@ class ConfigureWizard:
     def set_host(self, host: str) -> None:
         """Switch the Claude host and recompute path resolution.
 
-        No-op when ``host`` is already the session host (``_resolve_host``
+        No-op when ``host`` is already the session host (``resolve_host``
         relays the client's host on every host-carrying POST) or when it is
         not an allow-listed host — the rebuild is not free (the credentials
         override may resolve a runtime-context factory).

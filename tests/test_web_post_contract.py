@@ -68,6 +68,7 @@ _INVALID_INPUTS: dict[str, dict[str, Any]] = {
     "/api/host": {"host": "vscode"},
     "/api/providers/install": {"provider_id": "no-such-provider"},
     "/api/providers/confirm": {"provider_id": "no-such-provider"},
+    "/api/providers/connect": {"provider_id": "no-such-provider"},
     "/api/providers/native-toggle": {"platform": "no_such_platform"},
     "/api/providers/remove": {"provider_id": "no-such-provider"},
     "/api/advisors/add": {},
@@ -290,6 +291,13 @@ _FAILURES: tuple[tuple[str, dict[str, Any], str, Any, dict[str, str]], ...] = (
         "mureo.providers.installer.run_install",
         InstallResult(returncode=2, stdout="", stderr="", argv=[]),
         {"error": "install_failed", "detail": "install_returncode_2"},
+    ),
+    (
+        "/api/providers/connect",
+        {"provider_id": "tiktok-ads-official", "host": "codex"},
+        "mureo.providers.hosted_signin.start_hosted_signin",
+        "failed",
+        {"error": "signin_start_failed"},
     ),
     (
         "/api/byod/clear",

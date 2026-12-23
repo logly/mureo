@@ -42,12 +42,9 @@
   // and tiktok-ads-official. Extend when a new hosted provider is added.
   const HOSTED_PROVIDER_IDS = ["meta-ads-official", "tiktok-ads-official"];
 
-  // Per-hosted-provider setup note key, selected by the running host.
-  // Meta is connector-only (its endpoint has no OAuth dynamic client
-  // registration); TikTok DOES support DCR, so Claude Code and Codex
-  // register it directly (`claude mcp add` / `codex mcp add`), not via a
-  // claude.ai connector — hence a distinct note set. Missing/unknown
-  // host falls back to the claude-code key.
+  // Per-hosted-provider setup note key by host (unknown → claude-code). Meta
+  // is connector-only (no OAuth dynamic client registration); TikTok on Codex
+  // is the Connect control instead (hosted_connect.js).
   const HOSTED_NOTE_KEYS = {
     "meta-ads-official": {
       "claude-code": "dashboard.provider_hosted_oauth_note",
@@ -57,7 +54,6 @@
     "tiktok-ads-official": {
       "claude-code": "dashboard.provider_tiktok_oauth_note",
       "claude-desktop": "dashboard.provider_tiktok_desktop_note",
-      codex: "dashboard.provider_tiktok_codex_note",
     },
   };
 
@@ -268,7 +264,7 @@
       try {
         // Send the client's known host so the server self-heals a session
         // whose host reset to the claude-code default after a daemon restart
-        // (see handlers._resolve_host); otherwise the removal could target
+        // (see handlers.resolve_host); otherwise the removal could target
         // the wrong host's config.
         res = await MUREO.postJson(row.removeUrl, {
           host: MUREO.state.status && MUREO.state.status.host,
@@ -308,7 +304,7 @@
       let res;
       try {
         // Send the client's known host so the server targets the operator's
-        // actual host (see handlers._resolve_host), symmetric with remove.
+        // actual host (see handlers.resolve_host), symmetric with remove.
         res = await MUREO.postJson(row.installUrl, {
           host: MUREO.state.status && MUREO.state.status.host,
         });
@@ -432,7 +428,7 @@
       let installed;
       if (isHosted) {
         installed = Boolean(hosted && hosted[pid] === true);
-        if (hosted === null) needHostedProbe = true;
+        if (hosted === null || hostedConnected.stale) needHostedProbe = true;
       } else {
         installed = providers[pid];
         if (!installed) anyNotInstalled = true;
@@ -480,12 +476,13 @@
           note.setAttribute("data-i18n", key);
           li.appendChild(note);
         }
-        // The setup note is provider- and host-specific (see
-        // HOSTED_NOTE_KEYS): Meta is connector-only on every host; TikTok
-        // registers directly on Claude Code and Codex (DCR) but still
-        // needs the Connectors flow on Desktop.
         const noteKeys = HOSTED_NOTE_KEYS[pid];
-        if (noteKeys) appendNote(noteKeys[host] || noteKeys["claude-code"]);
+        if (pid === "tiktok-ads-official" && host === "codex") {
+          if (hosted && !installed) {
+            const opts = { host: host, onConnected: refreshHostedStatus };
+            li.appendChild(window.MUREO_HOSTED_CONNECT.build(pid, opts));
+          }
+        } else if (noteKeys) appendNote(noteKeys[host] || noteKeys["claude-code"]);
       }
 
       // Per-platform native↔official tool toggle. Only meaningful when
@@ -555,19 +552,22 @@
     // page reload. Cached per host + in-flight guarded so this never loops.
     if (needHostedProbe && !hostedFetchInFlight) {
       hostedFetchInFlight = true;
-      MUREO.postJson("/api/providers/hosted-status", {})
-        .then(function (res) {
-          const map = (res && res.body && res.body.hosted_connected) || {};
-          hostedConnected = { host: host, map: map };
-        })
-        .catch(function () {
-          hostedConnected = { host: host, map: {} }; // best-effort: rows ✗
-        })
-        .then(function () {
-          hostedFetchInFlight = false;
-          renderProvidersSection(MUREO.state && MUREO.state.status);
-        });
+      window.MUREO_HOSTED_CONNECT.fetchStatus().then(function (map) {
+        hostedConnected = { host: host, map: map };
+        hostedFetchInFlight = false;
+        renderProvidersSection(MUREO.state && MUREO.state.status);
+      });
     }
+  }
+
+  // `pid` was just connected: redraw it ✓ with the other rows as they were,
+  // `stale` so the redraw refetches without showing ✗ meanwhile; then say so.
+  function refreshHostedStatus(pid) {
+    const prev = hostedConnected || {};
+    const map = Object.assign({}, prev.map, { [pid]: true });
+    hostedConnected = { host: prev.host, map: map, stale: true };
+    renderProvidersSection(MUREO.state && MUREO.state.status);
+    MUREO.toast(MUREO.t("connector.tiktok_codex_connected"), "success");
   }
 
   // The Value input is always empty — a stored value never reaches the

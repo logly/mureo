@@ -602,9 +602,7 @@
       STATE.host !== "codex" &&
       STATE.platforms.meta_ads &&
       STATE.providerChoice.meta_ads === "official";
-    // TikTok's hosted MCP always needs a post-wizard step (browser OAuth
-    // via `claude mcp add` on Code, `codex mcp add` on Codex, a connector
-    // on Desktop), so it is a pending reminder, never a "saved" row.
+    // TikTok is a reminder, never a "saved" row (on Codex dropped once ✓).
     const tiktokPendingKey = STATE.host === "codex"
       ? "wizard.completed.pending_tiktok_codex"
       : "wizard.completed.pending_tiktok";
@@ -651,6 +649,8 @@
       reminder.appendChild(head);
       reminder.appendChild(body);
       wrap.appendChild(reminder);
+      const connect = STATE.host === "codex" ? window.MUREO_HOSTED_CONNECT : null;
+      if (connect) connect.dropWhenConnected("tiktok-ads-official", reminder);
     }
     if (amazonPending) {
       const reminder = document.createElement("div");

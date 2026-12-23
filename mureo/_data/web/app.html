@@ -903,6 +903,9 @@
   <!-- Shared by the Meta connector card and the TikTok install card, so
        it must load before both. -->
   <script src="/static/connector_url_row.js"></script>
+  <!-- The hosted Connect control: the TikTok install card and the Setup
+       tab's TikTok row both build it, so it must load before both. -->
+  <script src="/static/hosted_connect.js"></script>
   <script src="/static/auth_wizards_meta.js"></script>
   <script src="/static/auth_wizards_plugin.js"></script>
   <script src="/static/wizard_install_slots.js"></script>
