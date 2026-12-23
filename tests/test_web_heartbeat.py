@@ -43,6 +43,16 @@ class _ScriptedWizard:
         return next(self._idle)
 
 
+def _age(wizard: ConfigureWizard, seconds: float) -> None:
+    """Move the wizard's last activity ``seconds`` into the past.
+
+    A real sleep would be compared against the platform clock's resolution,
+    which on Windows is coarser than a short sleep.
+    """
+    with wizard._activity_lock:
+        wizard._last_activity -= seconds
+
+
 @pytest.fixture
 def fast_ticks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server, "_COOKED_REASSERT_SECONDS", 0.001)
@@ -52,11 +62,10 @@ def fast_ticks(monkeypatch: pytest.MonkeyPatch) -> None:
 class TestIdleClock:
     def test_idle_time_grows_and_activity_resets_it(self, tmp_path: Path) -> None:
         wiz = ConfigureWizard(home=tmp_path)
-        time.sleep(0.05)
-        before = wiz.idle_seconds()
-        assert before >= 0.05
+        _age(wiz, 100.0)
+        assert wiz.idle_seconds() >= 100.0
         wiz.note_activity()
-        assert wiz.idle_seconds() < before
+        assert wiz.idle_seconds() < 100.0
 
     def test_a_new_wizard_counts_as_active(self, tmp_path: Path) -> None:
         assert ConfigureWizard(home=tmp_path).idle_seconds() < 1.0
@@ -92,7 +101,9 @@ class TestWaitForStop:
                 target=server._wait_for_stop, args=(wiz, None, None), daemon=True
             )
             waiter.start()
-            time.sleep(0.05)
+            deadline = time.monotonic() + 5.0
+            while cooked.call_count < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
             assert waiter.is_alive()
             wiz.stop_event.set()
             waiter.join(timeout=1.0)
@@ -138,10 +149,9 @@ class TestActivityIsAGatedPost:
         noted.assert_not_called()
 
     def test_a_heartbeat_resets_the_idle_time(self, wizard: ConfigureWizard) -> None:
-        time.sleep(0.05)
-        before = wizard.idle_seconds()
+        _age(wizard, 100.0)
         post_ok(wizard, "/api/heartbeat")
-        assert wizard.idle_seconds() < before
+        assert wizard.idle_seconds() < 100.0
 
 
 @pytest.mark.unit
