@@ -276,29 +276,11 @@ class TestResourceBounds:
         assert self._decide("echo " + "z" * (65537 - 5), seconds=15) == "deny"
 
     def test_a_run_of_unclosed_brackets_is_answered_quickly(self) -> None:
-        """A ``[`` nothing closes is a literal bracket, so a pattern ending
-        in a run of them is answered without ``fnmatch``, which looks for the
+        """A pattern ending in a long run of brackets nothing closes is read
+        as unknown from the first of them, so ``fnmatch`` never looks for the
         closer of each one from where it stands."""
-        tail = "; : ." + "[" * 60000
-        reaching = "cat ~/.mureo/credentials.json" + tail
+        run = "[" * 60000
+        reaching = "cat ~/.mureo/credentials.json; : ." + run
         assert self._decide(reaching, seconds=15) == "deny"
-        assert self._decide("echo ok" + tail, seconds=15) == "allow"
-
-    @pytest.mark.parametrize(
-        ("command", "decision"),
-        [
-            ("ls ~/.[m]ureo", "deny"),
-            ("ls ~/.mure[o]", "deny"),
-            ("ls ~/.[m]ure[o][", "allow"),
-            ("ls ~/.mure[o", "allow"),
-            ("ls ~/.m[u]re[o]*", "deny"),
-            ("ls ~/.m[u]re[o]*[", "allow"),
-            ("ls ~/.m[u]r[e][o[]", "deny"),
-        ],
-    )
-    def test_a_literal_bracket_matches_no_directory(
-        self, command: str, decision: str
-    ) -> None:
-        """Closed classes are matched as before; an unclosed bracket is a
-        character the directory's name does not hold."""
-        assert self._decide(command, seconds=15) == decision, command
+        assert self._decide("echo ok; : ." + run, seconds=15) == "deny"
+        assert self._decide("echo ok; : x" + run, seconds=15) == "allow"

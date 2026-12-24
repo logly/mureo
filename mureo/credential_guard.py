@@ -86,6 +86,19 @@ Two guards are installed:
     cost is that the body has to end there — ``echo $(ls -a)``, ``echo
     $(basename a.txt)``, ``cd $(dirname a/b.txt)`` and ``diff <(sort a)
     <(sort b)`` are all allowed;
+  - a dot-leading word with a bracket the guard does not read as a
+    plain list of characters: ``ls .mure[o`` and an unquoted ``jq .[]``
+    deny although bash takes both brackets literally, and so do a
+    negation, a range of letters or a slice written straight after a
+    dot (``ls *.[a-z]``, ``cp *.[!o] dir``, ``echo ${f%.[^.]*}``, ``case
+    $x in .[^.]*)``, ``jq .[1:3]``).  From such a bracket on, the word
+    is read as ``*``, because a class bash does close there can hold
+    text the guard's reading of the word stops at, take its ``]`` from
+    an expansion, or have been written in the other letter case.  A
+    whole class listing letters, digits, ``_``, ``.`` and ranges of
+    digits is read exactly, so ``jq .[0].name``, ``ls *.[ch]``, ``rm
+    *.[0-9]`` and ``cat .git[hi]gnore`` are allowed, as are the jq
+    filters and the ``case`` pattern in quotes;
   - brace structure whose contents did not resolve: a ``{...}`` the shell
     would expand whose contents hold both a separator and an expansion
     (``echo {a, $(date)}``, ``echo {a, $x}``), or a separator of the second
