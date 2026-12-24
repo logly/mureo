@@ -413,10 +413,10 @@ class TestSearchByNameRatherThanByDirectory:
         assert "~/.mureo" in reason
 
 
-# Nine brace groups on one line: one more than the expansion budget resolves,
-# and nothing in it refers to the protected directory.  This is the shape the
-# budget refusal exists for, isolated from every other rule.
-_OVER_THE_BRACE_BUDGET = "echo " + " ".join(f"x{{{i},{i + 1}}}" for i in range(9))
+# Seventeen brace groups in one word: one more than the sixteen passes a word
+# is given, and nothing in it refers to the protected directory.  This is the
+# shape the budget refusal exists for, isolated from every other rule.
+_OVER_THE_BRACE_BUDGET = "echo x" + "".join(f"{{{i},{i + 1}}}" for i in range(17))
 
 
 @pytest.mark.unit

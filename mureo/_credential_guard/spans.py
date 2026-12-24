@@ -101,25 +101,19 @@ from mureo._credential_guard.quoting import _COLLAPSE, _QUOTE_INIT
 # the boundary placeholder so that the identifier collapse stops there —
 # `$(x)credentials.json` must stay as visible as `$(x) credentials.json`.
 _SPAN_STEP = (
-    "lv=lambda k: k==0 or k==2; "
-    "sg=dl+'<>@?*+'+chr(33); "
-    "tp=lambda s: s[0][0] if s else ''; "
-    "cs=lambda s: s[0][1] if s else 0; "
-    "ds=lambda v: lambda a,z: (lambda x,k,m,px,pk,s,n,j,e:"
-    " ((('P',n),s), n+1, cs(s), '')"
-    " if x=='(' and lv(k) and lv(pk) and px in sg"
-    " else ((('B',n),s), n+1, cs(s), '')"
-    " if x=='{' and lv(k) and lv(pk) and px==dl"
-    " else ((s[1], n, cs(s[1]), ho) if tp(s)==tk else (((tk,n),s), n+1, cs(s), '*/'))"
-    " if x==tk and lv(k)"
-    " else (((')',cs(s)),s), n, cs(s), nz(x,k,m,j,e,v)) if x=='(' and k==0"
-    " else ((('}',cs(s)),s), n, cs(s), nz(x,k,m,j,e,v)) if x=='{' and k==0"
-    " else (s[1], n, cs(s[1]), ho if tp(s)=='P' else nz(x,k,m,j,e,v))"
-    " if x==')' and lv(k) and tp(s) in ('P', ')')"
-    " else (s[1], n, cs(s[1]), ho if tp(s)=='B' else nz(x,k,m,j,e,v))"
-    " if x=='}' and lv(k) and tp(s) in ('B', '}')"
-    " else (s, n, cs(s), nz(x,k,m,j,e,v))"
-    ")(z[0], z[1][0], z[1][1], z[2], z[3][0], a[0], a[1], z[1][4], z[1][2]); "
+    "lv=lambda k:k==0 or k==2;sg=dl+'<>@?*+'+chr(33);"
+    "tp=lambda s:s[0][0]if s else '';cs=lambda s:s[0][1]if s else 0;"
+    "ds=lambda v:lambda a,z:(lambda x,k,m,px,pk,s,n,j,e:((('P',n),s),n+1,cs(s),'')if"
+    " x=='('and lv(k)and lv(pk)and px in sg else((('B',n),s),n+1,cs(s),'')if"
+    " x=='{'and lv(k)and lv(pk)and px==dl else((s[1],n,cs(s[1]),ho)if tp(s)==tk"
+    " else(((tk,n),s),n+1,cs(s),'*/'))if x==tk and"
+    " lv(k)else(((')',cs(s)),s),n,cs(s),nz(x,k,m,j,e,v))if x=='('and k==0"
+    " else((('}',cs(s)),s),n,cs(s),nz(x,k,m,j,e,v))if x=='{'and k==0"
+    " else(s[1],n,cs(s[1]),ho if tp(s)=='P'else nz(x,k,m,j,e,v))if x==')'and"
+    " lv(k)and tp(s)in('P',')')else(s[1],n,cs(s[1]),ho if tp(s)=='B'else"
+    " nz(x,k,m,j,e,v))if x=='}'and lv(k)and"
+    " tp(s)in('B','}')else(s,n,cs(s),nz(x,k,m,j,e,v)))(z[0],z[1][0],z[1][1],z[2],"
+    "z[3][0],a[0],a[1],z[1][4],z[1][2]);"
 )
 
 # The readings: one for the command with every expansion replaced by `*/`, and
@@ -158,12 +152,12 @@ _SPAN_STEP = (
 # anyone types.  It carries no wildcard either, for the same reason — the
 # wildcard is a pattern.
 _READINGS = (
-    "sf=lambda v: list(itertools.accumulate("
-    "zip(cc, st, chr(32)+cc, [" + _QUOTE_INIT + "]+st), ds(v), initial=((),1,0,''))); "
-    "gf=lambda s: functools.reduce("
-    "lambda q,e: (q.setdefault(e[2],[]).append(e[3]), q)[1], s[1:], {}); "
-    "jn=lambda q,w: [" + _COLLAPSE + " + w*(i>0)"
-    " for i,t in [(z, ''.join(y)) for z,y in q.items()]] or ['']; "
-    "sp=sf(0); ut=bool(sp[-1][0]); "
-    "rd=jn(gf(sp), '*'); rq=jn(gf(sf(1)), ''); "
+    "sf=lambda v:list(itertools.accumulate("
+    "zip(cc,st,chr(32)+cc,[" + _QUOTE_INIT + "]+st),ds(v),initial=((),1,0,''))); "
+    "gf=lambda s:functools.reduce("
+    "lambda q,e:(q.setdefault(e[2],[]).append(e[3]),q)[1],s[1:],{});"
+    "jn=lambda q,w:[" + _COLLAPSE + "+w*(i>0)"
+    "for i,t in[(z,''.join(y))for z,y in q.items()]]or[''];"
+    "sp=sf(0);ut=bool(sp[-1][0]);"
+    "rd=jn(gf(sp),'*');rq=jn(gf(sf(1)),'');"
 )
