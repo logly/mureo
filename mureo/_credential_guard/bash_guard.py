@@ -90,6 +90,32 @@ unless ``dotglob`` is set, so ``ls *``, ``rm -rf build/*`` and
 Without that restriction the rule would have to deny every glob anyone
 types, ``fnmatch('.mureo', '*')`` being true.
 
+A bracket is the one metacharacter ``fnmatch`` and the shell read
+differently, and the one whose extent the component does not always
+hold.  Bash negates a class with ``^`` as well as ``!`` and knows
+``[[:alpha:]]``, ``[[=o=]]`` and ``[[.o.]]``; ``fnmatch`` takes all of
+those as ordinary members.  A class may hold characters a component
+stops at (``.m[u:]reo``, a quoted character, an expansion), and its
+``]`` may be one an expansion produces (``.m[$(echo u])*``), so what
+the component shows as a bracket nothing closes is, to bash, a class.
+Each of these names the directory.  Lowercasing the command, which
+rule 1 needs on a case-insensitive filesystem, adds two more: a
+negation written with an uppercase letter (``.mure[!O]``) matches the
+lowercase name in bash, and so does a range that starts on one
+(``.mur[F-z]o``) wherever ranges follow code points, while the
+lowercased reading of either does not.  So a bracket is matched as
+written only where the text spells a whole class as a list of
+letters, digits, ``_``, ``.`` and ranges of digits, whose lowercased
+reading matches everything the class as written does; from the
+first bracket that is anything else, the rest of the component is
+read as ``*``.  ``.mure[^x]`` is therefore matched as ``.mure*``.  The
+cost is a bracket after a dot that cannot name the directory and is
+refused all the same: one that really is literal (``ls .mure[o``, an
+unquoted ``jq .[]``), a negation or a range of letters (``ls
+*.[a-z]``, ``cp *.[!o] dir``, ``${f%.[^.]*}``), a jq slice (``jq
+.[1:3]``).  ``jq .[0]``, ``ls *.[ch]`` and ``ls *.[0-9]`` are not,
+nor is a jq filter in quotes.
+
 Rules 1 and 2 both read the *directory* name, and for a long time that
 was all the guard read.  It meant a command that never spelled the
 directory at all walked straight past: ``find ~ -path '*mureo*' -exec
@@ -177,7 +203,7 @@ from mureo._credential_guard.spans import _READINGS, _SPAN_STEP
 # pattern may contain.  Neither ``/`` nor whitespace is in the set, so a run
 # stops where the component does.  The class needs no backslash escapes:
 # ``]`` comes first and ``-`` last, and ``!`` arrives via ``chr(33)``.
-_PATTERN_COMPONENT = "'[.][]a-z0-9_.*?[^{},' + chr(33) + '-]*'"
+_PATTERN_COMPONENT = "'[.][]a-z0-9_.*?[^{},'+chr(33)+'-]*'"
 
 # The files rule 4 matches by name, so a tree search cannot walk to them
 # without naming the directory. ``config.json`` is deliberately absent —
@@ -216,33 +242,33 @@ _FILENAME_ALTERNATION = (
 _FILENAME_PATTERN = "'(^|[^a-z0-9_./-])(" + _FILENAME_ALTERNATION + ")[^a-z0-9_-]'"
 
 _BASH_GUARD_CODE = (
-    "import sys,json,re,os,fnmatch,functools,itertools; " + _DENY_DEF
+    "import sys,json,re,os,fnmatch,functools,itertools;" + _DENY_DEF
     # Fail closed: an escaping exception exits 1, which both hosts treat as a
     # non-blocking hook error, so every exception must deny instead.  `D` is
     # defined just above so the excepthook can print through it too.
-    + "sys.excepthook=lambda *a: (" + _deny_call(_CRASH_REASON) + ", "
-    "sys.stdout.flush(), os._exit(0));"
+    + "sys.excepthook=lambda *a:(" + _deny_call(_CRASH_REASON) + ","
+    "sys.stdout.flush(),os._exit(0));"
     + _STDIN
-    + "c=str((d.get('tool_input') or {}).get('command') or '').lower(); "
+    + "c=str((d.get('tool_input')or{}).get('command')or'').lower();"
     # A guard that is merely slow is a guard that is bypassed: the host
     # kills a hook that overruns and that process exits non-zero without
     # printing the deny JSON, which is the non-blocking case. So an
     # oversized command is refused before any of the work below, and every
     # later step runs on the empty string instead.
-    "bg=len(c)>65536;cc='' if bg else c;"
+    "bg=len(c)>65536;cc=''if bg else c;"
     + _CHARS
     + _SANITIZE
     + _QUOTE_NEXT
-    + "st=list(itertools.accumulate(cc, "
+    + "st=list(itertools.accumulate(cc,"
     + _QUOTE_STEP
-    + ", initial="
+    + ",initial="
     + _QUOTE_INIT
-    + ")); "
+    + "));"
     # Whether the here-document latch ever closed over the command. It does
     # not change a single decision; it changes what the refusal is allowed to
     # claim, because within the latch the guard has read text without
     # resolving quoting and cannot say whether a reference it found is live.
-    + "lt=bool(st[-1][2]); "
+    + "lt=bool(st[-1][2]);"
     # One pass over the command, producing the readings: the command with
     # every expansion replaced by a placeholder, and one reading per
     # expansion body. Brace expansion then turns those into the list of
@@ -254,15 +280,24 @@ _BASH_GUARD_CODE = (
     + _BRACE_HELPERS
     + _EXPAND
     + "p=[x for s in ls for x in re.findall("
-    "'(?:^|[^a-z0-9_])(' + " + _PATTERN_COMPONENT + " + ')', s)]; "
-    # A `[` with no `]` after it is a literal bracket, to the shell and to
-    # `fnmatch` alike, and no name it can match is the directory's, so such
-    # a component is answered without translating it: `fnmatch` looks for
-    # the closer of every unclosed bracket from where it stands, which on a
-    # long run of them is quadratic and would keep the hook past the time
-    # the host waits.
-    "g=[x for x in p if set('*?[')&set(x)and'['not in x[x.rfind(']')+1:]and"
-    " fnmatch.fnmatchcase('.mureo',x)];"
+    "'(?:^|[^a-z0-9_])('+" + _PATTERN_COMPONENT + "+')',s)];"
+    # A bracket is matched as written only where it is a class this text
+    # spells out in full as a list: `[`, then letters, digits, `_`, `.`
+    # and ranges of digits, then `]`.  A negation or a range of letters is
+    # not one of those, because the text is lowercased before it is read:
+    # `[!O]` matches a lowercase `o` and `[!o]` does not, and where ranges
+    # follow code points `[F-z]` holds every lowercase letter and `[f-z]`
+    # does not.  The match below takes the component up to the first
+    # bracket that is not such a list and, if there is one, reads the
+    # rest as `*`.  The second alternative's leading `.` is that bracket:
+    # the first alternative has just refused it, and a set that opens on
+    # `[` is one the regex module warns about.  `fnmatch` therefore never
+    # sees a bracket nothing closes, whose closer it looks for from every
+    # such bracket in turn, which on a long run of them is quadratic and
+    # would keep the hook past the time the host waits.
+    "g=[x for x in p if set('*?[')&set(x)and(lambda"
+    " w:fnmatch.fnmatchcase('.mureo',w[1]+'*'*len(w[2])))(re.match("
+    "'((?:[^[]|.(?:[a-z0-9_.]|[0-9]-[0-9])+[]])*)(.?)',x))];"
     # Rule 3: a metacharacter standing immediately before the written-out
     # name. `find -path` matches the whole path, leading period included,
     # so `*mureo*` reaches the directory although no component of it
@@ -276,11 +311,11 @@ _BASH_GUARD_CODE = (
     # reading alone the pattern has already become `=mureo=` and nothing
     # fires. What a downstream program will expand is written literally in
     # the command, so that is where to look for it.
-    "h=[x for x in ls + [cc] if re.search('[]*?[]mureo', x)];"
+    "h=[x for x in ls+[cc]if re.search('[]*?[]mureo',x)];"
     # Rule 4: the protected filenames, at a component boundary. A space is
     # appended so the end of a candidate counts as a boundary without the
     # pattern needing a `$`, which the payload may not contain.
-    "f=[s for s in ls + lq if re.search(" + _FILENAME_PATTERN + ", s + chr(32))]; "
+    "f=[s for s in ls+lq if re.search(" + _FILENAME_PATTERN + ",s+chr(32))];"
     # `ut`, `un` and `nu` are answered on their own, before rules 1 to 3:
     # structure the guard could not resolve denies, but each denies for its own
     # reason rather than borrowing one that claims a match, or one that names a
@@ -296,23 +331,23 @@ _BASH_GUARD_CODE = (
     #
     # The second set's unresolved structure joins `un` only where rules 1 to 3
     # have not already refused, so a command they refuse keeps their reason.
-    "b=[s for s in ls + lq if re.search('(^|[^a-z0-9_])[.]mureo', s)] or g or h;"
+    "b=[s for s in ls+lq if re.search('(^|[^a-z0-9_])[.]mureo',s)]or g or h;"
     "un=un or not b and uf(xq);"
-    "fb=[] if b or ut or un or nu else f;"
+    "fb=[]if b or ut or un or nu else f;"
     + _deny_call(_EMPTY_STDIN_REASON)
-    + " if not ib else ("
+    + "if not ib else("
     + _deny_call(_OVERSIZE_REASON)
-    + " if bg else ("
+    + "if bg else("
     + _deny_call(_SPAN_REASON)
-    + " if ut else ("
+    + "if ut else("
     + _deny_call(_BUDGET_REASON)
-    + " if un else ("
+    + "if un else("
     + _deny_call(_UNRESOLVED_REASON)
-    + " if nu else ("
+    + "if nu else("
     + _deny_call(_BASH_REASON)
-    + " if b and not lt else ("
+    + "if b and not lt else("
     + _deny_call(_HEREDOC_REASON)
-    + " if b else ("
+    + "if b else("
     + _deny_call(_FILENAME_REASON)
-    + " if fb else None)))))))"
+    + "if fb else None)))))))"
 )

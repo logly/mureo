@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Security
+
+- **The credential guard's Bash hook refuses a pattern whose bracket class it cannot read exactly.** Rule 2 decides whether a dot-leading pattern can name the protected directory by matching its lowercased text with `fnmatch`, which disagrees with bash about a bracket in several ways: bash also negates a class with `^`, knows `[[:alpha:]]`, `[[=o=]]` and `[[.o.]]`, lets a class hold a quoted character, an expansion or punctuation such as `:`, `+`, `@`, `%`, `~`, `#` and `=`, takes a class's `]` from wherever it comes, an expansion included, and reads a negation or a range in the letter case it was written in. A pattern using any of these (`.mure[^x]`, `.mure[[:alpha:]]`, `.m[u:]reo`, `.m[$x]reo`, `.mure[!O]`, and `.mur[F-z]o` where ranges follow code points) expanded onto the directory in bash while the guard allowed the command. A bracket is now matched as written only when the text spells a whole class as a list of letters, digits, `_`, `.` and ranges of digits; from the first bracket that is anything else, the rest of that path component is read as `*`. Newly refused as a result, although none of them reaches the directory: a bracket nothing closes after a dot (`ls .mure[o`), an unquoted `jq .[]` or `jq .[1:3]`, and a negation or a range of letters written straight after a dot (`ls *.[a-z]`, `cp *.[!o] dir`, `echo ${f%.[^.]*}`, `case $x in .[^.]*)`). `jq .[0]`, `ls *.[ch]`, `rm *.[0-9]` and `cat .git[hi]gnore` are still allowed, and so are the jq filters and the `case` pattern in quotes. Extended globs (`.m@(u)reo` under `extglob`) and the shell's `dotglob` option remain outside what the guard reads.
+
 ## [0.56.2] - 2026-12-24
 
 ### Fixed
