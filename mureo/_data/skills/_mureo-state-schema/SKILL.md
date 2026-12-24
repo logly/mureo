@@ -2,7 +2,7 @@
 name: _mureo-state-schema
 description: "mureo: STATE.json schema and status vocabulary for writing state on Code."
 metadata:
-  version: 0.56.2
+  version: 0.56.3
   openclaw:
     category: "advertising"
     requires:
