@@ -221,7 +221,7 @@ _BASH_GUARD_CODE = (
     # non-blocking hook error, so every exception must deny instead.  `D` is
     # defined just above so the excepthook can print through it too.
     + "sys.excepthook=lambda *a: (" + _deny_call(_CRASH_REASON) + ", "
-    "sys.stdout.flush(), os._exit(0)); "
+    "sys.stdout.flush(), os._exit(0));"
     + _STDIN
     + "c=str((d.get('tool_input') or {}).get('command') or '').lower(); "
     # A guard that is merely slow is a guard that is bypassed: the host
@@ -229,7 +229,7 @@ _BASH_GUARD_CODE = (
     # printing the deny JSON, which is the non-blocking case. So an
     # oversized command is refused before any of the work below, and every
     # later step runs on the empty string instead.
-    "bg=len(c)>65536; cc='' if bg else c; "
+    "bg=len(c)>65536;cc='' if bg else c;"
     + _CHARS
     + _SANITIZE
     + _QUOTE_NEXT
@@ -255,7 +255,14 @@ _BASH_GUARD_CODE = (
     + _EXPAND
     + "p=[x for s in ls for x in re.findall("
     "'(?:^|[^a-z0-9_])(' + " + _PATTERN_COMPONENT + " + ')', s)]; "
-    "g=[x for x in p if set('*?[') & set(x) and fnmatch.fnmatchcase('.mureo', x)]; "
+    # A `[` with no `]` after it is a literal bracket, to the shell and to
+    # `fnmatch` alike, and no name it can match is the directory's, so such
+    # a component is answered without translating it: `fnmatch` looks for
+    # the closer of every unclosed bracket from where it stands, which on a
+    # long run of them is quadratic and would keep the hook past the time
+    # the host waits.
+    "g=[x for x in p if set('*?[')&set(x)and'['not in x[x.rfind(']')+1:]and"
+    " fnmatch.fnmatchcase('.mureo',x)];"
     # Rule 3: a metacharacter standing immediately before the written-out
     # name. `find -path` matches the whole path, leading period included,
     # so `*mureo*` reaches the directory although no component of it
@@ -269,7 +276,7 @@ _BASH_GUARD_CODE = (
     # reading alone the pattern has already become `=mureo=` and nothing
     # fires. What a downstream program will expand is written literally in
     # the command, so that is where to look for it.
-    "h=[x for x in ls + [cc] if re.search('[]*?[]mureo', x)]; "
+    "h=[x for x in ls + [cc] if re.search('[]*?[]mureo', x)];"
     # Rule 4: the protected filenames, at a component boundary. A space is
     # appended so the end of a candidate counts as a boundary without the
     # pattern needing a `$`, which the payload may not contain.
@@ -289,9 +296,9 @@ _BASH_GUARD_CODE = (
     #
     # The second set's unresolved structure joins `un` only where rules 1 to 3
     # have not already refused, so a command they refuse keeps their reason.
-    "b=[s for s in ls + lq if re.search('(^|[^a-z0-9_])[.]mureo', s)] or g or h; "
-    "un=un or not b and uf(xq); "
-    "fb=[] if b or ut or un or nu else f; "
+    "b=[s for s in ls + lq if re.search('(^|[^a-z0-9_])[.]mureo', s)] or g or h;"
+    "un=un or not b and uf(xq);"
+    "fb=[] if b or ut or un or nu else f;"
     + _deny_call(_EMPTY_STDIN_REASON)
     + " if not ib else ("
     + _deny_call(_OVERSIZE_REASON)

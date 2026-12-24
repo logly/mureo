@@ -166,26 +166,20 @@ from __future__ import annotations
 # is one backslash.  A `$$` is the shell's PID, so the `$` after one does
 # not start another expansion.
 _QUOTE_NEXT = (
-    "qn=lambda k,a,x: ((0,(0,1)) if x==nl else (0,a)) if a[0]==5"
-    " else (1,(6,0)) if a[0]==7"
-    " else ((0,(0,0)) if x==q1 else (1,(7,0)) if x==bs else (1,a)) if a[0]==6"
-    " else ((0,(5,0)) if x==chr(35) and a[1]==1"
-    " else (1,(6,0)) if x==q1 and a[1]==2"
-    " else (1 if x==q1 else 2 if x==q2 else 3 if x==bs else 0,"
-    " (0, a[1] if x==bs else 1 if x in ws+op else 2 if x==dl and a[1]-2 else 0)))"
-    " if k==0"
-    " else ((0 if x==q1 else 1),(0,0)) if k==1"
-    " else ((0 if x==q2 else 4 if x==bs else 2),(0,0)) if k==2"
-    " else (0,(0,a[1] if x==nl else 0)) if k==3"
-    " else (2,(0,0)); "
+    "qn=lambda k,a,x:((0,(0,1))if x==nl else(0,a))if a[0]==5 else(1,(6,0))if a[0]==7"
+    " else((0,(0,0))if x==q1 else(1,(7,0))if x==bs else(1,a))if a[0]==6"
+    " else((0,(5,0))if x==chr(35)and a[1]==1 else(1,(6,0))if x==q1 and a[1]==2"
+    " else(1 if x==q1 else 2 if x==q2 else 3 if x==bs else 0,(0,a[1]if x==bs else 1"
+    " if x in ws+op else 2 if x==dl and a[1]-2 else 0)))if k==0 else((0 if x==q1"
+    " else 1),(0,0))if k==1 else((0 if x==q2 else 4 if x==bs else 2),(0,0))if k==2"
+    " else(0,(0,a[1]if x==nl else 0))if k==3 else(2,(0,0));"
 )
 
 _QUOTE_STEP = (
-    "lambda kv,x: (lambda hd,nm,nj: ("
-    "(0 if kv[0]==3 else 3 if x==bs else 0) if hd else nm[0],"
-    " 1 if x==pc else (kv[1] if kv[0] else 0), hd, x, nj[0],"
-    " (0,0) if hd else nm[1], nj[1]))"
-    "(kv[2] or (kv[0]==0 and kv[3]+x=='<<'), qn(kv[0],kv[5],x), qn(kv[4],kv[6],x))"
+    "lambda kv,x:(lambda hd,nm,nj:((0 if kv[0]==3 else 3 if x==bs else 0)if hd else"
+    " nm[0],1 if x==pc else(kv[1]if kv[0]else 0),hd,x,nj[0],(0,0)if hd else"
+    " nm[1],nj[1]))(kv[2]or(kv[0]==0 and"
+    " kv[3]+x=='<<'),qn(kv[0],kv[5],x),qn(kv[4],kv[6],x))"
 )
 
 # The fold's seed, named once because two folds consume it: unquoted, no `%`
@@ -249,12 +243,10 @@ _QUOTE_INIT = "(0,0,0,'',0,(0,1),(0,1))"
 # own, and that shell sees the metacharacter.  The two readings answer the two
 # questions; see `rq` in spans.py for which rules the second one may answer.
 _NORMALIZE_CHAR = (
-    "nz=lambda x,k,m,j,e,v: '' if (k==0 and x in q1+q2+bs) or (k==1 and x==q1)"
-    " or (k==2 and x in q2+bs) or (k>2 and x==nl)"
-    " else ('*/' if x in dl+pc or (x==tk and not v)"
-    " else sw if k==0 and j==0 and x in ws"
-    " else so if k==0 and not e and x in op"
-    " else (ho if k and not m and not v and x in mt else x)); "
+    "nz=lambda x,k,m,j,e,v:''if(k==0 and x in q1+q2+bs)or(k==1 and x==q1)or(k==2 and"
+    " x in q2+bs)or(k>2 and x==nl)else('*/'if x in dl+pc or(x==tk and not v)else sw"
+    " if k==0 and j==0 and x in ws else so if k==0 and not e and x in op else(ho if"
+    " k and not m and not v and x in mt else x));"
 )
 
 # An expansion swallows the identifier run that names it: `$D` and `%s` are

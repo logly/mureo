@@ -21,10 +21,10 @@ from __future__ import annotations
 # component and no shell word contains, and which `_SANITIZE` removes from
 # the input so a command cannot write one and claim it.
 _CHARS = (
-    "q1=chr(39); q2=chr(34); bs=chr(92); dl=chr(36); tk=chr(96); nl=chr(10); "
-    "pc=chr(37); ho='='; mt='*?[]{},'; "
-    "sw=chr(1); so=chr(2); sn=sw+so; ws=chr(32)+chr(9)+nl; op=';|&()<>'; "
-    "bo=chr(3); bc=chr(4); "
+    "q1=chr(39);q2=chr(34);bs=chr(92);dl=chr(36);tk=chr(96);nl=chr(10);"
+    "pc=chr(37);ho='=';mt='*?[]{},';"
+    "sw=chr(1);so=chr(2);sn=sw+so;ws=chr(32)+chr(9)+nl;op=';|&()<>';"
+    "bo=chr(3);bc=chr(4);"
 )
 
 # A placeholder arriving in the input would let a command claim a structure

@@ -257,11 +257,15 @@ class TestASpanTheShellLeavesLiteralIsNotStructure:
         assert proc.returncode == 0, proc.stderr
         assert deny_decision(proc) == "deny", command
 
-    @pytest.mark.parametrize("depth", [65, 100])
+    @pytest.mark.parametrize("depth", [129, 200])
     def test_nesting_past_the_passes_is_refused_as_budget(
         self, fake_home: Path, depth: int
     ) -> None:
-        """Nesting deeper than the passes can map is the budget's refusal."""
+        """Nesting deeper than the passes can map is the budget's refusal.
+
+        A word gets sixteen expansion passes and each maps up to eight levels,
+        so 128 levels are read and the 129th is left half-mapped.
+        """
         command = "{" * depth + "a" + "}" * depth
         proc = run_guard_in_shell(
             _bash_guard_command(), {"command": command}, fake_home
