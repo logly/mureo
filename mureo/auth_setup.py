@@ -52,6 +52,7 @@ from mureo.core.runtime_context import runtime_credentials_path
 from mureo.core.terminal import terminal_fd as _terminal_fd
 from mureo.fsutil import backup_file, file_lock, lock_path_for
 from mureo.google_ads.accounts import GoogleAdsAccountListError
+from mureo.launch_args import mcp_server_args
 from mureo.logging_setup import safe_http_log_line
 from mureo.meta_ads._api_version import OAUTH_DIALOG_URL, OAUTH_TOKEN_URL
 from mureo.meta_ads.accounts import META_HTTP_TIMEOUT_SECONDS, META_OAUTH_SCOPES
@@ -506,11 +507,11 @@ async def run_google_oauth(
 _MCP_SERVER_CONFIG = {
     "type": "stdio",
     "command": sys.executable,
-    "args": ["-m", "mureo.mcp"],
+    "args": mcp_server_args(),
 }
 
 
-def _claude_user_config_path() -> Path:
+def claude_user_config_path() -> Path:
     """Path of the file ``claude mcp add-json --scope user`` writes to.
 
     User-scope MCP servers live at the root ``mcpServers`` of
@@ -520,8 +521,9 @@ def _claude_user_config_path() -> Path:
     return Path.home() / ".claude.json"
 
 
-def _register_user_scope_mcp() -> Path:
-    """Register the mureo MCP server at Claude Code *user* scope.
+def register_user_scope_mcp(entry: dict[str, Any] | None = None) -> Path:
+    """Register ``entry`` (default ``_MCP_SERVER_CONFIG``) as the mureo MCP
+    server at Claude Code *user* scope.
 
     Primary path delegates to ``claude mcp add-json`` so Claude Code
     mutates its own live ``~/.claude.json``, avoiding the lost-write race
@@ -533,7 +535,8 @@ def _register_user_scope_mcp() -> Path:
         RuntimeError: the ``claude`` CLI is present but registration
             failed — surfaced loudly rather than silently misconfigured.
     """
-    config_json = json.dumps(_MCP_SERVER_CONFIG)
+    block = dict(_MCP_SERVER_CONFIG if entry is None else entry)
+    config_json = json.dumps(block)
     claude_bin = shutil.which("claude")
 
     if claude_bin is not None:
@@ -545,15 +548,7 @@ def _register_user_scope_mcp() -> Path:
             text=True,
         )
         completed = subprocess.run(  # noqa: S603 - fixed argv, shell=False
-            [
-                claude_bin,
-                "mcp",
-                "add-json",
-                "mureo",
-                config_json,
-                "--scope",
-                "user",
-            ],
+            [claude_bin, "mcp", "add-json", "mureo", config_json, "--scope", "user"],
             check=False,
             capture_output=True,
             text=True,
@@ -563,17 +558,16 @@ def _register_user_scope_mcp() -> Path:
                 "claude mcp add-json failed (rc="
                 f"{completed.returncode}): {completed.stderr.strip()}"
             )
-        path = _claude_user_config_path()
+        path = claude_user_config_path()
         logger.info("mureo MCP registered (user scope) via claude CLI: %s", path)
         return path
 
     # No claude binary: the file holds the user's entire Claude Code state,
     # so merge through the atomic, refuse-malformed writer.
-    path = _claude_user_config_path()
+    path = claude_user_config_path()
     existing = load_existing_json(path)  # {} if absent; raises on malformed
     mcp_servers = existing.setdefault("mcpServers", {})
-    mcp_servers["mureo"] = _MCP_SERVER_CONFIG
-    existing["mcpServers"] = mcp_servers
+    mcp_servers["mureo"] = block
     atomic_write_json(existing, path)
     logger.info("mureo MCP registered (user scope) via fallback merge: %s", path)
     return path
@@ -594,7 +588,7 @@ def install_mcp_config(scope: str = "global") -> Path | None:
             registration failed.
     """
     if scope == "global":
-        return _register_user_scope_mcp()
+        return register_user_scope_mcp()
 
     # Claude Code DOES read .mcp.json (user scope is NOT in settings.json).
     settings_path = Path.cwd() / ".mcp.json"

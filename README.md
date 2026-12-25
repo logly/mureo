@@ -320,11 +320,13 @@ mureo exposes **271 MCP tools** over stdio: Google Ads (93), Meta Ads (90), Sear
   "mcpServers": {
     "mureo": {
       "command": "python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
 ```
+
+`-P` keeps the folder the host is opened in off the import path; it needs Python 3.11 or later.
 
 Full tool list and client configuration: **[MCP Server Guide →](docs/mcp-server.md)**
 

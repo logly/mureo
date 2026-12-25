@@ -41,6 +41,7 @@ from typing import Any
 
 from mureo import credential_guard
 from mureo.cli import _skill_paths
+from mureo.launch_args import mcp_server_args
 from mureo.web.codex_mcp import is_codex_server_installed
 from mureo.web.codex_table import misspelled_header_present
 
@@ -94,11 +95,12 @@ _GUARD_TAG = credential_guard.GUARD_TAG
 # may not have mureo installed (or not exist at all on modern macOS/Linux that
 # ship only python3), so the mureo MCP would silently fail to start. Mirrors
 # the Claude Code fix in auth_setup._MCP_SERVER_CONFIG. json.dumps yields a
-# TOML-safe basic string (correct quoting/backslash escaping on Windows paths).
+# TOML-safe basic string (correct quoting/backslash escaping on Windows paths),
+# and for the quote-free args a TOML array of basic strings.
 _MCP_CONFIG_BLOCK = f"""# >>> {_MCP_TAG} >>>
 [mcp_servers.mureo]
 command = {json.dumps(sys.executable)}
-args = ["-m", "mureo.mcp"]
+args = {json.dumps(mcp_server_args())}
 # <<< {_MCP_TAG} <<<
 """
 

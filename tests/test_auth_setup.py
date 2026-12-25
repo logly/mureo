@@ -25,6 +25,7 @@ from mureo.core.runtime_context import (
     default_runtime_context,
     reset_runtime_context,
 )
+from mureo.launch_args import LEGACY_MCP_SERVER_ARGS, mcp_server_args
 from tests.test_auth_setup_meta import _route_get
 
 if TYPE_CHECKING:
@@ -1086,7 +1087,8 @@ def test_install_mcp_config_global_via_claude_cli(tmp_path: Path) -> None:
     # Code spawns MCP servers with a minimal PATH that lacks pyenv/venv
     # shims, so bare "python" would not have mureo installed.
     assert payload["command"] == sys.executable
-    assert payload["args"] == ["-m", "mureo.mcp"]
+    assert payload["args"] == mcp_server_args()
+    assert tuple(payload["args"]) != LEGACY_MCP_SERVER_ARGS
 
 
 @pytest.mark.unit
@@ -1134,7 +1136,8 @@ def test_install_mcp_config_global_fallback_no_cli(tmp_path: Path) -> None:
     assert "figma" in payload["mcpServers"]  # other server preserved
     assert payload["mcpServers"]["mureo"]["type"] == "stdio"
     assert payload["mcpServers"]["mureo"]["command"] == sys.executable
-    assert payload["mcpServers"]["mureo"]["args"] == ["-m", "mureo.mcp"]
+    assert payload["mcpServers"]["mureo"]["args"] == mcp_server_args()
+    assert tuple(payload["mcpServers"]["mureo"]["args"]) != LEGACY_MCP_SERVER_ARGS
 
 
 @pytest.mark.unit

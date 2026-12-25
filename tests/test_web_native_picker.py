@@ -13,7 +13,8 @@ OS-aware contract:
 
 - **non-darwin** (Windows / Linux): spawns a short-lived
   ``sys.executable -c <const tkinter script>`` subprocess. argv is the
-  FIXED list ``[sys.executable, "-c", _SCRIPT, mode, title, *patterns]``;
+  FIXED list ``[sys.executable, *safe_path_flags(), "-c", _SCRIPT, mode,
+  title, *patterns]``;
   the client ``title`` only appears as a trailing argv element, never
   shell-interpolated. stdout -> ``ok``; empty -> ``cancelled``;
   nonzero / FileNotFoundError / TimeoutExpired / tkinter-unavailable ->
@@ -241,6 +242,29 @@ class TestSubprocessInvocationShapeNonDarwin:
             native_picker.pick_directory(title="t")
         argv = mock_run.call_args.args[0]
         assert "-c" in argv
+
+    @pytest.mark.parametrize("pick", ["dir", "file"])
+    def test_keeps_the_working_directory_off_the_path(self, pick: str) -> None:
+        """``-P`` where the interpreter has it, before ``-c``."""
+        from mureo.launch_args import safe_path_flags
+
+        mock_run = MagicMock(return_value=_completed(stdout="/a"))
+        with patch("mureo.web.native_picker.subprocess.run", mock_run):
+            if pick == "dir":
+                native_picker.pick_directory(title="t")
+            else:
+                native_picker.pick_file(title="t", patterns=("*.xlsx",))
+        argv = mock_run.call_args.args[0]
+        assert argv[1 : argv.index("-c")] == safe_path_flags()
+
+    def test_script_drops_the_working_directory_before_importing(self) -> None:
+        """Python 3.10 has no ``-P``: the script itself removes the empty
+        ``sys.path`` entries before its first import that is not built in."""
+        import ast
+
+        body = ast.parse(native_picker._SCRIPT).body
+        assert ast.unparse(body[0]) == "import sys"
+        assert ast.unparse(body[1]) == "sys.path[:] = [p for p in sys.path if p]"
 
     def test_script_argument_is_a_constant_string(self) -> None:
         """The ``-c`` payload must be identical regardless of the

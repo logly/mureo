@@ -952,16 +952,16 @@ def test_refresh_credential_guard_writes_the_templates_on_disk(
     )
     settings, hooks_file = _seed_guarded_home()
 
-    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+    upgrade_cmd._refresh_in_new_interpreter()
 
     captured = capfd.readouterr()
     for config in (settings, hooks_file):
         assert _pre_tool_use(config) == [_FOREIGN_HOOK, *on_disk]
         assert f"Refreshed credential-guard hooks at {config}." in captured.out
-    assert "Credential-guard refresh skipped" not in captured.err
+    assert "refresh skipped" not in captured.err
 
 
-def test_refresh_credential_guard_in_new_interpreter_never_force_installs(
+def test_refresh_in_new_interpreter_never_force_installs(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     """The new interpreter applies the same rule as the in-process refresh:
@@ -979,13 +979,13 @@ def test_refresh_credential_guard_in_new_interpreter_never_force_installs(
         config.parent.mkdir(parents=True)
         config.write_text(original, encoding="utf-8")
 
-    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+    upgrade_cmd._refresh_in_new_interpreter()
 
     captured = capfd.readouterr()
     for config in configs:
         assert config.read_text(encoding="utf-8") == original
     assert "Refreshed credential-guard hooks" not in captured.out
-    assert "Credential-guard refresh skipped" not in captured.err
+    assert "refresh skipped" not in captured.err
 
 
 def test_refresh_credential_guard_ignores_modules_in_the_working_directory(
@@ -1017,7 +1017,7 @@ def test_refresh_credential_guard_ignores_modules_in_the_working_directory(
     monkeypatch.chdir(cwd)
     settings, hooks_file = _seed_guarded_home()
 
-    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+    upgrade_cmd._refresh_in_new_interpreter()
 
     assert not marker.exists()
     for config in (settings, hooks_file):
@@ -1035,7 +1035,7 @@ def test_refresh_credential_guard_runs_this_venvs_interpreter(
     every Python that has it (3.11+)."""
     from mureo.cli import upgrade_cmd
 
-    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+    upgrade_cmd._refresh_in_new_interpreter()
 
     fake_pip.assert_called_once()
     cmd = fake_pip.call_args.args[0]
@@ -1054,10 +1054,10 @@ def test_refresh_credential_guard_reports_a_failed_interpreter(
         cmd, returncode=1
     )
 
-    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+    upgrade_cmd._refresh_in_new_interpreter()
 
     err = capsys.readouterr().err
-    assert "Credential-guard refresh skipped (exit code 1)" in err
+    assert "Credential-guard and MCP registration refresh skipped (exit code 1)" in err
     assert "mureo configure" in err
 
 
@@ -1069,10 +1069,93 @@ def test_refresh_credential_guard_reports_an_unstartable_interpreter(
 
     fake_pip.side_effect = PermissionError("not executable")
 
-    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+    upgrade_cmd._refresh_in_new_interpreter()
 
     err = capsys.readouterr().err
-    assert "Credential-guard refresh skipped (PermissionError)" in err
+    assert (
+        "Credential-guard and MCP registration refresh skipped (PermissionError)" in err
+    )
+
+
+def test_refresh_credential_guard_is_the_name_released_programs_call() -> None:
+    """The upgrade command of 0.56.4 and 0.56.5 runs a program that imports
+    ``_refresh_credential_guard`` in the new interpreter; it must keep
+    existing and run every post-upgrade refresh of the installed state."""
+    from mureo.cli import upgrade_cmd
+    from mureo.cli.upgrade_cmd import _refresh_credential_guard
+
+    assert _refresh_credential_guard is upgrade_cmd._refresh_installed_state
+    assert "_refresh_credential_guard()" in upgrade_cmd._REFRESH_PROGRAM
+
+
+def test_refresh_credential_guard_runs_both_refreshes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mureo.cli import upgrade_cmd
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        upgrade_cmd, "_refresh_guard_hooks", lambda: calls.append("hooks")
+    )
+    monkeypatch.setattr(
+        upgrade_cmd, "report_mcp_registration_refresh", lambda: calls.append("mcp")
+    )
+
+    upgrade_cmd._refresh_credential_guard()
+
+    assert calls == ["hooks", "mcp"]
+
+
+@pytest.mark.parametrize(
+    "failing", ["_refresh_guard_hooks", "report_mcp_registration_refresh"]
+)
+def test_a_failing_refresh_does_not_skip_the_other(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failing: str
+) -> None:
+    from mureo.cli import upgrade_cmd
+
+    calls: list[str] = []
+
+    def _boom() -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(
+        upgrade_cmd, "_refresh_guard_hooks", lambda: calls.append("hooks")
+    )
+    monkeypatch.setattr(
+        upgrade_cmd, "report_mcp_registration_refresh", lambda: calls.append("mcp")
+    )
+    monkeypatch.setattr(upgrade_cmd, failing, _boom)
+
+    upgrade_cmd._refresh_installed_state()
+
+    assert calls == (["mcp"] if failing == "_refresh_guard_hooks" else ["hooks"])
+    assert "Post-upgrade refresh step failed (RuntimeError)" in capsys.readouterr().err
+
+
+def test_new_interpreter_rewrites_a_legacy_registration(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """The end-to-end path: the program of the new interpreter rewrites a
+    registration an earlier release wrote, keeping its other keys."""
+    from pathlib import Path
+
+    from mureo.cli import upgrade_cmd
+    from mureo.launch_args import mcp_server_args
+
+    manifest = (
+        Path.home() / ".gemini" / "extensions" / "mureo" / "gemini-extension.json"
+    )
+    manifest.parent.mkdir(parents=True)
+    entry = {"command": sys.executable, "args": ["-m", "mureo.mcp"], "env": {"A": "1"}}
+    manifest.write_text(json.dumps({"mcpServers": {"mureo": entry}}), "utf-8")
+
+    upgrade_cmd._refresh_in_new_interpreter()
+
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert data["mcpServers"]["mureo"] == {**entry, "args": mcp_server_args()}
+    out = capfd.readouterr().out
+    assert "Updated the mureo MCP registration for Gemini CLI." in out
 
 
 def test_post_upgrade_refresh_includes_credential_guard(
@@ -1089,9 +1172,7 @@ def test_post_upgrade_refresh_includes_credential_guard(
     service = MagicMock()
     report = MagicMock()
     monkeypatch.setattr("mureo.cli.upgrade_cmd._refresh_deployed_skills", skills)
-    monkeypatch.setattr(
-        "mureo.cli.upgrade_cmd._refresh_credential_guard_in_new_interpreter", guard
-    )
+    monkeypatch.setattr("mureo.cli.upgrade_cmd._refresh_in_new_interpreter", guard)
     monkeypatch.setattr("mureo.cli.upgrade_cmd._restart_managed_service", service)
     monkeypatch.setattr("mureo.cli.upgrade_cmd._report_skill_freshness", report)
 

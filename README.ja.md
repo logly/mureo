@@ -285,11 +285,13 @@ mureo は **271 の MCP ツール** を stdio で公開します。Google広告�
   "mcpServers": {
     "mureo": {
       "command": "python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
 ```
+
+`-P` は、ホストが開いているフォルダをインポート先から外します（Python 3.11 以降が必要です）。
 
 全ツールの一覧とクライアント設定は **[MCP サーバーガイド →](docs/mcp-server.md)**（英語）を参照してください。
 

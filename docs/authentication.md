@@ -539,13 +539,13 @@ If you choose project-level placement, `mureo auth setup` creates a `.mcp.json` 
     "mureo": {
       "type": "stdio",
       "command": "/absolute/path/to/python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
 ```
 
-`command` is the absolute path of the Python interpreter mureo is installed in. A bare `python` would resolve to whatever is on the AI agent's own `PATH`, which may not have mureo, and the MCP server would fail to start.
+`command` is the absolute path of the Python interpreter mureo is installed in. A bare `python` would resolve to whatever is on the AI agent's own `PATH`, which may not have mureo, and the MCP server would fail to start. `-P` keeps the folder the host is opened in off the import path; it needs Python 3.11 or later.
 
 AI agents that support `.mcp.json` (e.g., Claude Code) will automatically discover and connect to the mureo MCP server when working in that project directory.
 

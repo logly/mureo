@@ -64,7 +64,7 @@ def _default_user_mcp_path() -> Path:
     """File ``claude mcp ... --scope user`` persists to (``~/.claude.json``).
 
     User-scope MCP servers live here, NOT in ``settings.json`` — see
-    ``mureo.auth_setup._claude_user_config_path``.
+    ``mureo.auth_setup.claude_user_config_path``.
     """
     return Path.home() / ".claude.json"
 

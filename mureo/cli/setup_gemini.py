@@ -25,6 +25,8 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+from mureo.launch_args import mcp_server_args
+
 logger = logging.getLogger(__name__)
 
 
@@ -84,6 +86,12 @@ def _mureo_version() -> str:
 _MUREO_MANAGED_KEYS = frozenset({"name", "version", "description"})
 
 
+def gemini_manifest_path(home: Path | None = None) -> Path:
+    """``<home>/.gemini/extensions/mureo/gemini-extension.json``."""
+    base = Path.home() if home is None else home
+    return base / ".gemini" / "extensions" / _EXTENSION_NAME / "gemini-extension.json"
+
+
 def install_gemini_extension() -> Path:
     """Write ``~/.gemini/extensions/mureo/gemini-extension.json``.
 
@@ -95,13 +103,7 @@ def install_gemini_extension() -> Path:
 
     Returns the manifest path.
     """
-    manifest = (
-        Path.home()
-        / ".gemini"
-        / "extensions"
-        / _EXTENSION_NAME
-        / "gemini-extension.json"
-    )
+    manifest = gemini_manifest_path()
     manifest.parent.mkdir(parents=True, exist_ok=True)
 
     existing: dict[str, Any] = {}
@@ -129,7 +131,7 @@ def install_gemini_extension() -> Path:
     # sys.executable (not a bare "python") is the interpreter where mureo is
     # installed; a bare "python" may be missing or lack mureo, so the MCP would
     # silently fail to start. Mirrors auth_setup._MCP_SERVER_CONFIG.
-    mcp_servers["mureo"] = {"command": sys.executable, "args": ["-m", "mureo.mcp"]}
+    mcp_servers["mureo"] = {"command": sys.executable, "args": mcp_server_args()}
     existing["mcpServers"] = mcp_servers
 
     _atomic_write_text(

@@ -537,13 +537,13 @@ Amazon Ads はターミナルでは入力しません。ウィザードは `mure
     "mureo": {
       "type": "stdio",
       "command": "/absolute/path/to/python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
 ```
 
-`command` は mureo をインストールした Python インタープリタの絶対パスです。素の `python` だと AI エージェント側の `PATH` で解決され、そこに mureo が入っていなければ MCP サーバーは起動しません。
+`command` は mureo をインストールした Python インタープリタの絶対パスです。素の `python` だと AI エージェント側の `PATH` で解決され、そこに mureo が入っていなければ MCP サーバーは起動しません。`-P` は、ホストが開いているフォルダをインポート先から外します（Python 3.11 以降が必要です）。
 
 `.mcp.json` に対応する AI エージェント (Claude Code など) は、そのプロジェクトディレクトリで作業するときに mureo MCP サーバーを自動的に見つけて接続します。
 

@@ -65,13 +65,13 @@ Add to your MCP client configuration:
     "mureo": {
       "type": "stdio",
       "command": "/absolute/path/to/python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
 ```
 
-Set `command` to the absolute path of the Python interpreter mureo is installed in; a bare `python` may resolve to an interpreter without mureo.
+Set `command` to the absolute path of the Python interpreter mureo is installed in; a bare `python` may resolve to an interpreter without mureo. `-P` keeps the folder the host is opened in off the import path; it needs Python 3.11 or later.
 
 The MCP server exposes tools for Google Ads, Meta Ads, Search Console, and ChatGPT Ads, and (when the bridge is configured) Amazon Ads.
 

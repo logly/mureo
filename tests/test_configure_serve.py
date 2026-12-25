@@ -119,6 +119,27 @@ class TestConfigureInteractiveUnchanged:
         # Still the interactive cap, not None.
         assert mock_run.call_args.kwargs["timeout_seconds"] == 600.0
 
+    @pytest.mark.parametrize("argv", [["configure"], ["configure", "--serve"]])
+    def test_stale_mcp_registrations_are_rewritten_before_the_server_starts(
+        self, argv: list[str]
+    ) -> None:
+        """An install upgraded without ``mureo upgrade`` keeps the previous
+        release's MCP registrations until the configure command starts."""
+        order: list[str] = []
+        with (
+            patch(
+                "mureo.cli.configure_cmd.report_mcp_registration_refresh",
+                side_effect=lambda: order.append("refresh"),
+            ),
+            patch(
+                "mureo.cli.configure_cmd.run_configure_wizard",
+                side_effect=lambda **_: order.append("serve") or False,
+            ),
+        ):
+            result = CliRunner().invoke(_app(), argv)
+        assert result.exit_code == 0
+        assert order == ["refresh", "serve"]
+
 
 @pytest.mark.unit
 class TestRunConfigureWizardNoTimeoutCap:

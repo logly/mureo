@@ -29,7 +29,8 @@ Security
 The subprocess argv is always a FIXED list, ``shell=False``, with a
 ``timeout``.
 
-* Non-darwin: ``[sys.executable, "-c", _SCRIPT, mode, title, *patterns]``.
+* Non-darwin: ``[sys.executable, *safe_path_flags(), "-c", _SCRIPT, mode,
+  title, *patterns]``.
   The client-supplied ``title``/``patterns`` reach the child ONLY as
   discrete trailing argv elements (read via ``sys.argv`` in the child)
   and are never shell-interpolated into ``_SCRIPT``.
@@ -52,6 +53,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Final
 
+from mureo.launch_args import safe_path_flags
 from mureo.web.action_result import ActionResult, refuse_error_status
 
 _TIMEOUT_SECONDS = 300
@@ -88,9 +90,14 @@ _MACOS_FILE_SCRIPTS: dict[str, str] = {
 }
 
 # Module-level CONSTANT (non-darwin path). Read mode/title/patterns from
-# sys.argv only; nothing is ever interpolated into this string.
+# sys.argv only; nothing is ever interpolated into this string. The empty
+# sys.path entries (the server's working directory under ``-c``) go before
+# any import that is not built in: Python 3.10 has no ``-P`` (see
+# mureo.launch_args).
 _SCRIPT = r"""
 import sys
+
+sys.path[:] = [p for p in sys.path if p]
 
 try:
     import tkinter as tk
@@ -213,7 +220,7 @@ def pick_directory(title: str, *, locale: str = "en") -> PickResult | ActionResu
     """
     if _is_macos():
         return _run_macos(_MACOS_DIR_SCRIPTS.get(locale, _MACOS_DIR_SCRIPTS["en"]))
-    return _run([sys.executable, "-c", _SCRIPT, "dir", title])
+    return _run([sys.executable, *safe_path_flags(), "-c", _SCRIPT, "dir", title])
 
 
 def pick_file(
@@ -225,4 +232,6 @@ def pick_file(
     """
     if _is_macos():
         return _run_macos(_MACOS_FILE_SCRIPTS.get(locale, _MACOS_FILE_SCRIPTS["en"]))
-    return _run([sys.executable, "-c", _SCRIPT, "file", title, *patterns])
+    return _run(
+        [sys.executable, *safe_path_flags(), "-c", _SCRIPT, "file", title, *patterns]
+    )
