@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Security
+
+- **mureo no longer imports pip, ensurepip or anything they import from the directory it is run from.** Every pip and ensurepip process mureo started was `python -m <module>` in the directory `mureo upgrade` or `mureo configure` was started from, and `-m` puts that directory first on the import path, so a `pip/` or `ensurepip/` package there, or a module such as `optparse.py` that they import, ran in place of the venv's own. Every pip and ensurepip process is now started in a fresh empty directory, which the processes pip and ensurepip start themselves inherit, so this also covers the Python process ensurepip starts to install pip into a venv that has none. The commands are unchanged, and so is what they install: pip is only given package names. A pip setting written as a relative path (`PIP_CONFIG_FILE`, `PIP_FIND_LINKS`, `PIP_CONSTRAINT`, a relative `find-links` in a pip config file) is now resolved against that empty directory and no longer found; write it as an absolute path. This covers every pip command `mureo upgrade` runs (the availability check, the ensurepip bootstrap, the pip self-upgrade and the package install) and the configure page's update check and one-click upgrade.
+
 ## [0.56.4] - 2026-12-25
 
 ### Fixed

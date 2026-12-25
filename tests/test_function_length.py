@@ -367,7 +367,7 @@ KNOWN_OVER_LIMIT: dict[tuple[str, str], int] = {
     ("mureo/web/setup_actions.py", "confirm_hosted_provider"): 97,
     ("mureo/web/setup_actions.py", "set_native_preference"): 53,
     ("mureo/web/status_collector.py", "_detect_meta_token"): 77,
-    ("mureo/web/version_check.py", "_run_pip_report"): 68,
+    ("mureo/web/version_check.py", "_run_pip_report"): 62,
 }
 
 # shrink-only; remove an entry when you fix it, never add one

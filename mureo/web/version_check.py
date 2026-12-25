@@ -4,7 +4,9 @@ Surfaces whether a newer ``mureo`` or any installed ``mureo-*`` plugin is
 available so the operator can upgrade with one click. The check enumerates
 the installed mureo / ``mureo-*`` distributions locally, then shells out to
 a SCOPED ``python -m pip install --dry-run --upgrade --no-deps --report -``
-on ``sys.executable`` for just those packages and reads pip's JSON report.
+on ``sys.executable`` for just those packages (through
+``mureo.pip_env.run_pip_subprocess``, which starts it in an empty directory)
+and reads pip's JSON report.
 
 Why scoped: ``pip list --outdated`` queries the index for EVERY installed
 distribution, which on a heavy venv (e.g. the Google Ads SDK and its deps)
@@ -57,7 +59,7 @@ from mureo.installed_packages import (
     discover_all_mureo_packages,
     is_mureo_package,
 )
-from mureo.pip_env import pip_subprocess_env
+from mureo.pip_env import run_pip_subprocess
 from mureo.web.action_result import ActionResult
 
 logger = logging.getLogger(__name__)
@@ -159,7 +161,7 @@ def _run_pip_report(packages: list[str]) -> dict[str, Any] | None:
         *packages,
     ]
     try:
-        proc = subprocess.run(  # noqa: S603 — fixed argv, no shell, trusted exe
+        proc = run_pip_subprocess(
             cmd,
             capture_output=True,
             text=True,
@@ -169,12 +171,6 @@ def _run_pip_report(packages: list[str]) -> dict[str, Any] | None:
             # caught below, so the update check silently dies on Windows.
             encoding="utf-8",
             errors="replace",
-            # Force the CHILD (pip) to ENCODE its stdout as UTF-8 too — decoding
-            # our side is not enough. On a Japanese Windows pip otherwise encodes
-            # its rich-rendered --report JSON with cp932 and crashes on a char
-            # outside it (e.g. U+00B7), exiting before any output. See pip_env.
-            env=pip_subprocess_env(),
-            check=False,
             timeout=_PIP_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
