@@ -310,7 +310,7 @@ def test_upgrade_bootstraps_pip_when_missing(fake_pip: MagicMock) -> None:
     # ensurepip must be invoked exactly once before pip install proceeds.
     ensurepip_calls = [c for c in calls if "ensurepip" in c]
     assert len(ensurepip_calls) == 1
-    assert ensurepip_calls[0][:3] == [sys.executable, "-m", "ensurepip"]
+    assert ensurepip_calls[0] == [sys.executable, "-m", "ensurepip", "--upgrade"]
     # pip install must still run after the bootstrap, with the original target.
     install_cmds = [c for c in calls if _is_package_install(c)]
     assert len(install_cmds) == 1

@@ -28,7 +28,7 @@ from mureo.installed_packages import discover_all_mureo_packages
 from mureo.pip_env import (
     pip_install_cmd,
     pip_self_upgrade_cmd,
-    pip_subprocess_env,
+    run_pip_subprocess,
 )
 from mureo.web.action_result import ActionResult, returncode_detail
 
@@ -60,7 +60,7 @@ def _tail(text: str) -> str:
 def _run_pip(cmd: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
     """Run one pip command on this venv, capturing its output; never checks."""
 
-    return subprocess.run(  # noqa: S603 — fixed argv, no shell, trusted exe
+    return run_pip_subprocess(
         cmd,
         capture_output=True,
         text=True,
@@ -69,11 +69,6 @@ def _run_pip(cmd: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
         # log raises UnicodeDecodeError, which escapes the caller's except.
         encoding="utf-8",
         errors="replace",
-        # Force the child (pip) to ENCODE its stdout as UTF-8 too, or a
-        # Japanese Windows (cp932) crashes pip on a non-cp932 char in its
-        # install log before our UTF-8 decoding runs. See pip_env.
-        env=pip_subprocess_env(),
-        check=False,
         timeout=timeout,
     )
 

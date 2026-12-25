@@ -13,6 +13,9 @@ Design contract
 
 - The target venv is the one running this CLI, so ``sys.executable`` is
   authoritative — independent of ``cwd``, ``PATH``, and ``PYTHONPATH``.
+  Every pip / ensurepip command runs through
+  ``mureo.pip_env.run_pip_subprocess``, which starts it in an empty
+  directory so nothing in the operator's working directory is imported.
 - ``--all`` discovers same-venv packages via
   ``importlib.metadata.distributions()``, PEP 503 normalises each name,
   and accepts only ``mureo`` exact match or ``mureo-<rest>``. This
@@ -71,7 +74,7 @@ from mureo.installed_packages import canonicalise, discover_all_mureo_packages
 from mureo.pip_env import (
     pip_install_cmd,
     pip_self_upgrade_cmd,
-    pip_subprocess_env,
+    run_pip_subprocess,
 )
 from mureo.web.service import SERVICE_PORT
 
@@ -117,7 +120,7 @@ def _validate_spec(spec: str) -> str:
 def _pip_is_available() -> tuple[bool, str]:
     """Return ``(ok, stderr)`` for ``python -m pip --version`` on this venv."""
 
-    proc = subprocess.run(
+    proc = run_pip_subprocess(
         [sys.executable, "-m", "pip", "--version"],
         capture_output=True,
         text=True,
@@ -125,10 +128,6 @@ def _pip_is_available() -> tuple[bool, str]:
         # capturing pip's output never raises UnicodeDecodeError.
         encoding="utf-8",
         errors="replace",
-        # …and force pip to ENCODE its stdout as UTF-8 too (cp932 cannot encode
-        # every char pip may emit, crashing the child). See pip_env.
-        env=pip_subprocess_env(),
-        check=False,
     )
     return proc.returncode == 0, proc.stderr or ""
 
@@ -136,13 +135,7 @@ def _pip_is_available() -> tuple[bool, str]:
 def _bootstrap_pip() -> int:
     """Run ``ensurepip --upgrade``; return its exit code."""
 
-    proc = subprocess.run(
-        [sys.executable, "-m", "ensurepip", "--upgrade"],
-        # UTF-8 child stdio so a cp932 console cannot crash the bootstrap on a
-        # non-cp932 char in its output. See pip_env.
-        env=pip_subprocess_env(),
-        check=False,
-    )
+    proc = run_pip_subprocess([sys.executable, "-m", "ensurepip", "--upgrade"])
     return proc.returncode
 
 
@@ -196,10 +189,7 @@ def _run_pip_self_upgrade() -> int:
     """
 
     try:
-        # UTF-8 child stdio for the same reason as _run_pip_install.
-        rc = subprocess.run(
-            pip_self_upgrade_cmd(), env=pip_subprocess_env(), check=False
-        ).returncode
+        rc = run_pip_subprocess(pip_self_upgrade_cmd()).returncode
         failure = f"exit code {rc}"
     except OSError as exc:
         rc = 1
@@ -218,11 +208,7 @@ def _run_pip_self_upgrade() -> int:
 def _run_pip_install(targets: list[str]) -> int:
     """Invoke ``pip install --upgrade -- <targets>``; return exit code."""
 
-    cmd = pip_install_cmd(targets)
-    # UTF-8 child stdio so streaming pip output to a cp932 console never crashes
-    # pip on a non-cp932 char (e.g. U+00B7 in a package's metadata). See pip_env.
-    proc = subprocess.run(cmd, env=pip_subprocess_env(), check=False)
-    return proc.returncode
+    return run_pip_subprocess(pip_install_cmd(targets)).returncode
 
 
 def _resolve_targets(packages: list[str], upgrade_all: bool) -> list[str]:
