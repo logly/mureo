@@ -216,6 +216,17 @@ ignore_missing_imports = true
 module = "yaml"
 ignore_missing_imports = true
 
+# rpds-py's stub declares its classes with PEP 695 type parameter lists.
+# mypy reports that as a syntax error while ``python_version`` is below
+# 3.12, and a syntax error in any stub it follows stops the whole run.
+# mureo never imports rpds itself (it arrives through jsonschema), so the
+# stub is skipped; ``follow_imports_for_stubs`` is what makes ``skip``
+# apply to a ``.pyi`` file.
+[[tool.mypy.overrides]]
+module = "rpds.*"
+follow_imports = "skip"
+follow_imports_for_stubs = true
+
 [tool.coverage.run]
 source = ["mureo"]
 # mureo/mcp/* (the MCP dispatch layer, including server.py input
