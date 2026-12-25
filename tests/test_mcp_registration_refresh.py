@@ -302,8 +302,6 @@ _SETUP_TAGGED = (
     '\n[mcp_servers.other]\ncommand = "node"\n'
 )
 
-# Lines end in LF: the Codex writers read and write the file in text mode,
-# so the line endings are the platform's after any write.
 _UNTAGGED_LITERAL = (
     'model = "gpt-5"\n'
     "\n"
@@ -323,9 +321,8 @@ def _codex_web_tagged(home: Path) -> str:
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(_WEB_TAGGED_PREFIX, encoding="utf-8")
     install_codex_mcp_block(config, sys.executable, _LEGACY)
-    text = config.read_text(encoding="utf-8") + _WEB_TAGGED_SUFFIX
-    config.write_text(text, encoding="utf-8")
-    return text
+    # The block as the web setup rendered it, in LF whatever the platform.
+    return config.read_text(encoding="utf-8") + _WEB_TAGGED_SUFFIX
 
 
 def _write_codex(home: Path, text: str) -> Path:
@@ -359,6 +356,18 @@ def test_codex_rewrites_only_the_args_line(
 
     assert config.read_bytes() == text.replace(old_line, new_line).encode("utf-8")
     assert old_line not in config.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_codex_keeps_the_line_endings_of_the_file(home: Path, newline: str) -> None:
+    """Whatever the platform: an LF file stays LF and a CRLF file CRLF."""
+    text = _SETUP_TAGGED.replace("\n", newline)
+    config = _write_codex(home, text)
+
+    assert refresh_mcp_registrations(home)[HOST_CODEX] == _OK
+
+    expected = text.replace(_LEGACY_ARGS_LINE, _NEW_ARGS_LINE)
+    assert config.read_bytes() == expected.encode("utf-8")
 
 
 @pytest.mark.parametrize(

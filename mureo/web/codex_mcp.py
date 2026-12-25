@@ -403,14 +403,18 @@ def _edit_untagged_env(
     return text[: span[0]] + "".join(edited) + text[span[1] :]
 
 
-def _atomic_write_text(path: Path, content: str) -> None:
-    """Write ``content`` atomically (temp file + fsync + rename)."""
+def _atomic_write_text(path: Path, content: str, newline: str | None = None) -> None:
+    """Write ``content`` atomically (temp file + fsync + rename).
+
+    ``newline`` is the line ending written for each line of ``content``;
+    ``None`` is the platform's.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=path.name + ".", suffix=".tmp", dir=path.parent
     )
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as fh:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
@@ -419,6 +423,12 @@ def _atomic_write_text(path: Path, content: str) -> None:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
         raise
+
+
+def _newline_of(path: Path) -> str:
+    """The line ending ``path`` uses: CRLF when any line has one, else LF."""
+    with path.open(encoding="utf-8", newline="") as fh:
+        return "\r\n" if "\r\n" in fh.read() else "\n"
 
 
 def _collapse_seam(head: str, tail: str) -> str:
@@ -664,9 +674,9 @@ def read_mureo_launch_codex(config_path: Path) -> dict[str, Any] | None:
 def set_mureo_args_codex(config_path: Path, args: list[str]) -> bool:
     """Replace only the ``args`` line of ``[mcp_servers.mureo]``.
 
-    Every other line of the file is kept as it is, and so is the line's
-    indentation; line endings follow the text-mode read and write of every
-    writer here. ``False`` when there is no block or ``args`` line, or
+    Every other line of the file is kept as it is, and so are the line's
+    indentation and the file's line endings (a file that mixes LF and CRLF
+    comes back with CRLF). ``False`` when there is no block or ``args`` line, or
     it already holds ``args``. Raises :class:`CodexConfigConflictError`,
     writing nothing, like :func:`read_mureo_launch_codex`.
     """
@@ -685,7 +695,11 @@ def set_mureo_args_codex(config_path: Path, args: list[str]) -> bool:
     if new == old:
         return False
     edited = "".join([*lines[:index], new, *lines[index + 1 :]])
-    _atomic_write_text(config_path, text[: span[0]] + edited + text[span[1] :])
+    _atomic_write_text(
+        config_path,
+        text[: span[0]] + edited + text[span[1] :],
+        newline=_newline_of(config_path),
+    )
     return True
 
 
