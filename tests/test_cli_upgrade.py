@@ -27,6 +27,8 @@ The unit-of-isolation is ``mureo.cli.upgrade_cmd``:
 
 from __future__ import annotations
 
+import json
+import os
 import shlex
 import subprocess
 import sys
@@ -892,6 +894,187 @@ def test_refresh_credential_guard_swallows_errors(
     assert "Credential-guard refresh skipped" in capsys.readouterr().err
 
 
+_FOREIGN_HOOK = {
+    "matcher": "Bash",
+    "hooks": [{"type": "command", "command": "echo foreign-hook"}],
+}
+
+_IN_MEMORY_GUARD = {
+    "matcher": "Read",
+    "hooks": [
+        {
+            "type": "command",
+            "command": 'python3 -c "pass" # in-memory [mureo-credential-guard]',
+        }
+    ],
+}
+
+
+def _seed_guarded_home() -> tuple[Path, Path]:
+    """Write a stale tagged guard plus a foreign hook into both host configs.
+
+    The home is the throwaway one the root conftest exports as ``HOME`` /
+    ``USERPROFILE``, so a child interpreter resolves the same directory.
+    """
+    from pathlib import Path
+
+    home = Path.home()
+    assert str(home) == os.environ["HOME"] == os.environ["USERPROFILE"]
+    stale = _STALE_GUARD_SETTINGS["hooks"]["PreToolUse"]
+    seeded = {"hooks": {"PreToolUse": [_FOREIGN_HOOK, *stale]}}
+    settings = home / ".claude" / "settings.json"
+    hooks_file = home / ".codex" / "hooks.json"
+    for config in (settings, hooks_file):
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps(seeded), encoding="utf-8")
+    return settings, hooks_file
+
+
+def _pre_tool_use(config: Path) -> list[Any]:
+    data = json.loads(config.read_text(encoding="utf-8"))
+    entries: list[Any] = data["hooks"]["PreToolUse"]
+    return entries
+
+
+def test_refresh_credential_guard_writes_the_templates_on_disk(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The process running ``mureo upgrade`` imported the guard templates
+    before pip replaced the package, so its in-memory copy is the previous
+    release's. The refresh must write the templates that are on disk now,
+    keep foreign hooks, and say which files it refreshed."""
+    from mureo import credential_guard
+    from mureo.cli import upgrade_cmd
+
+    on_disk = credential_guard.guard_entries()
+    monkeypatch.setattr(
+        "mureo.credential_guard.guard_entries", lambda: [_IN_MEMORY_GUARD]
+    )
+    settings, hooks_file = _seed_guarded_home()
+
+    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+
+    captured = capfd.readouterr()
+    for config in (settings, hooks_file):
+        assert _pre_tool_use(config) == [_FOREIGN_HOOK, *on_disk]
+        assert f"Refreshed credential-guard hooks at {config}." in captured.out
+    assert "Credential-guard refresh skipped" not in captured.err
+
+
+def test_refresh_credential_guard_in_new_interpreter_never_force_installs(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """The new interpreter applies the same rule as the in-process refresh:
+    a config with no tagged hook is left byte-for-byte as it was."""
+    from pathlib import Path
+
+    from mureo.cli import upgrade_cmd
+
+    original = json.dumps({"hooks": {"PreToolUse": [_FOREIGN_HOOK]}})
+    configs = [
+        Path.home() / ".claude" / "settings.json",
+        Path.home() / ".codex" / "hooks.json",
+    ]
+    for config in configs:
+        config.parent.mkdir(parents=True)
+        config.write_text(original, encoding="utf-8")
+
+    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+
+    captured = capfd.readouterr()
+    for config in configs:
+        assert config.read_text(encoding="utf-8") == original
+    assert "Refreshed credential-guard hooks" not in captured.out
+    assert "Credential-guard refresh skipped" not in captured.err
+
+
+def test_refresh_credential_guard_ignores_modules_in_the_working_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`mureo upgrade` can be run from any directory, including one that
+    holds a ``mureo`` package or a module named like a dependency. The
+    interpreter that performs the refresh must not import from there —
+    neither from its program nor during its own startup (Python 3.13+
+    imports ``linecache`` before the first line of a ``-c`` program)."""
+    from mureo import credential_guard
+    from mureo.cli import upgrade_cmd
+
+    cwd = tmp_path / "untrusted"
+    marker = cwd / "imported.txt"
+    planted = f"open({str(marker)!r}, 'a').close()\nraise SystemExit(3)\n"
+    (cwd / "mureo" / "cli").mkdir(parents=True)
+    for module in (
+        cwd / "mureo" / "__init__.py",
+        cwd / "mureo" / "cli" / "__init__.py",
+        cwd / "mureo" / "cli" / "upgrade_cmd.py",
+        cwd / "typer.py",
+        cwd / "json.py",
+        cwd / "linecache.py",
+        cwd / "sitecustomize.py",
+        cwd / "usercustomize.py",
+    ):
+        module.write_text(planted, encoding="utf-8")
+    monkeypatch.chdir(cwd)
+    settings, hooks_file = _seed_guarded_home()
+
+    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+
+    assert not marker.exists()
+    for config in (settings, hooks_file):
+        assert _pre_tool_use(config) == [
+            _FOREIGN_HOOK,
+            *credential_guard.guard_entries(),
+        ]
+
+
+def test_refresh_credential_guard_runs_this_venvs_interpreter(
+    fake_pip: MagicMock,
+) -> None:
+    """The refresh is handed to ``sys.executable`` — the venv pip just
+    upgraded — whatever ``python`` is first on ``PATH``, with ``-P`` on
+    every Python that has it (3.11+)."""
+    from mureo.cli import upgrade_cmd
+
+    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+
+    fake_pip.assert_called_once()
+    cmd = fake_pip.call_args.args[0]
+    assert cmd[0] == sys.executable
+    assert ("-P" in cmd) == (sys.version_info >= (3, 11))
+
+
+def test_refresh_credential_guard_reports_a_failed_interpreter(
+    fake_pip: MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refresh interpreter that exits non-zero (e.g. the new package does
+    not import) is reported and never fails the upgrade."""
+    from mureo.cli import upgrade_cmd
+
+    fake_pip.side_effect = lambda cmd, *_, **__: subprocess.CompletedProcess(
+        cmd, returncode=1
+    )
+
+    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+
+    err = capsys.readouterr().err
+    assert "Credential-guard refresh skipped (exit code 1)" in err
+    assert "mureo configure" in err
+
+
+def test_refresh_credential_guard_reports_an_unstartable_interpreter(
+    fake_pip: MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An interpreter that cannot be started is reported the same way."""
+    from mureo.cli import upgrade_cmd
+
+    fake_pip.side_effect = PermissionError("not executable")
+
+    upgrade_cmd._refresh_credential_guard_in_new_interpreter()
+
+    err = capsys.readouterr().err
+    assert "Credential-guard refresh skipped (PermissionError)" in err
+
+
 def test_post_upgrade_refresh_includes_credential_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -906,7 +1089,9 @@ def test_post_upgrade_refresh_includes_credential_guard(
     service = MagicMock()
     report = MagicMock()
     monkeypatch.setattr("mureo.cli.upgrade_cmd._refresh_deployed_skills", skills)
-    monkeypatch.setattr("mureo.cli.upgrade_cmd._refresh_credential_guard", guard)
+    monkeypatch.setattr(
+        "mureo.cli.upgrade_cmd._refresh_credential_guard_in_new_interpreter", guard
+    )
     monkeypatch.setattr("mureo.cli.upgrade_cmd._restart_managed_service", service)
     monkeypatch.setattr("mureo.cli.upgrade_cmd._report_skill_freshness", report)
 
