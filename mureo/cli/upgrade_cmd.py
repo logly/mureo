@@ -37,10 +37,10 @@ Design contract
   (no capture) so progress and error context reach the operator.
 - pip's exit code is propagated as the CLI exit code, enabling
   automation scripts to retry / branch on the result.
-- After a successful install the credential-guard hooks are rewritten by a
-  new interpreter (``sys.executable -c``): this process still holds the
-  modules it imported before pip replaced them, so it would write the
-  previous release's hooks.
+- After a successful install the credential-guard hooks and the MCP
+  registrations an earlier release wrote are rewritten by a new interpreter
+  (``sys.executable -c``): this process still holds the modules it imported
+  before pip replaced them, so it would write the previous release's.
 """
 
 from __future__ import annotations
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
 import typer
 
 from mureo.auth_setup import install_credential_guard
+from mureo.cli.mcp_registration_refresh import report_mcp_registration_refresh
 from mureo.cli.native_skills import install_native_skills
 from mureo.cli.service_cmd import _resolve_backend
 from mureo.cli.setup_cmd import install_skills
@@ -71,6 +72,7 @@ from mureo.cli.skill_status import (
 )
 from mureo.credential_guard import is_guard_entry
 from mureo.installed_packages import canonicalise, discover_all_mureo_packages
+from mureo.launch_args import safe_path_flags
 from mureo.pip_env import (
     pip_install_cmd,
     pip_self_upgrade_cmd,
@@ -400,7 +402,7 @@ def _has_installed_guard(config: Path) -> bool:
     return any(is_guard_entry(entry) for entry in candidates)
 
 
-def _refresh_credential_guard() -> None:
+def _refresh_guard_hooks() -> None:
     """Upgrade previously installed credential-guard hooks after an upgrade.
 
     #393 shipped guard hooks whose ``sys.exit(1)`` never blocked anything.
@@ -413,7 +415,7 @@ def _refresh_credential_guard() -> None:
 
     Writes the guard templates this process has imported, so it has to run
     in an interpreter started after pip replaced the package;
-    ``_refresh_credential_guard_in_new_interpreter`` starts one.
+    ``_refresh_in_new_interpreter`` starts one.
     """
     surfaces: list[tuple[Path, Callable[[], Path | None]]] = [
         (Path.home() / ".claude" / "settings.json", install_credential_guard),
@@ -433,12 +435,39 @@ def _refresh_credential_guard() -> None:
             )
 
 
-# The program ``_guard_refresh_cmd`` hands to the new interpreter. The process
-# of the release installed before the upgrade runs this text against the
-# release installed after it (older or newer), so ``_refresh_credential_guard``
-# must keep its name and its no-argument call. The ``sys.path`` lines are for
-# Python 3.10; see ``_guard_refresh_cmd``.
-_GUARD_REFRESH_PROGRAM = (
+def _refresh_installed_state() -> None:
+    """Refresh the guard hooks and the MCP registrations; never raises.
+
+    Like the guard hooks, the launch arguments of a registration come
+    from the package pip just installed, so both run in the new
+    interpreter. Each runs on its own, so a fault in one never skips the
+    other.
+    """
+    for refresh in (_refresh_guard_hooks, report_mcp_registration_refresh):
+        try:
+            refresh()
+        except Exception as exc:  # noqa: BLE001 — one refresh must not skip the other
+            typer.echo(
+                f"Post-upgrade refresh step failed ({type(exc).__name__}); "
+                "re-run `mureo configure` to finish it.",
+                err=True,
+            )
+
+
+# The upgrade command of 0.56.4 and 0.56.5 starts the new interpreter with a
+# program that calls this name, so an upgrade from those releases refreshes
+# both the guard hooks and the MCP registrations. ``_REFRESH_PROGRAM`` calls
+# it too: an older release installed by the upgrade (a pinned downgrade)
+# has this name but not ``_refresh_installed_state``.
+_refresh_credential_guard = _refresh_installed_state
+
+
+# The program ``_refresh_cmd`` hands to the new interpreter. The process of
+# the release installed before the upgrade runs this text against the release
+# installed after it (older or newer), so it calls the one name every release
+# since the guard refresh has, with no argument. The ``sys.path`` lines are
+# for Python 3.10; see ``_refresh_cmd``.
+_REFRESH_PROGRAM = (
     "import sys\n"
     'if sys.path[:1] == [""]:\n'
     "    del sys.path[0]\n"
@@ -446,12 +475,9 @@ _GUARD_REFRESH_PROGRAM = (
     "_refresh_credential_guard()\n"
 )
 
-# First Python with ``-P`` ("do not prepend the working directory to sys.path").
-_SAFE_PATH_FLAG_SINCE = (3, 11)
 
-
-def _guard_refresh_cmd() -> list[str]:
-    """Return the command that refreshes the guard hooks in a new interpreter.
+def _refresh_cmd() -> list[str]:
+    """Return the command that runs the refresh in a new interpreter.
 
     ``mureo upgrade`` is run from whatever directory the operator is in, and
     ``-c`` puts that directory on ``sys.path`` as a leading ``""`` entry, so a
@@ -469,16 +495,15 @@ def _guard_refresh_cmd() -> list[str]:
     ``pip install --user`` install lives in. ``sys.version_info`` describes
     the new interpreter too, since it is ``sys.executable``.
     """
-    safe_path = ["-P"] if sys.version_info >= _SAFE_PATH_FLAG_SINCE else []
-    return [sys.executable, *safe_path, "-c", _GUARD_REFRESH_PROGRAM]
+    return [sys.executable, *safe_path_flags(), "-c", _REFRESH_PROGRAM]
 
 
-def _refresh_credential_guard_in_new_interpreter() -> None:
-    """Upgrade installed credential-guard hooks with the code pip just installed.
+def _refresh_in_new_interpreter() -> None:
+    """Refresh hooks and MCP registrations with the code pip just installed.
 
-    This process imported the guard templates before pip replaced the
-    package, so refreshing here would rewrite the hooks with the previous
-    release's templates. A new interpreter of this venv imports the installed
+    This process imported the guard templates and the launch arguments
+    before pip replaced the package, so refreshing here would write the
+    previous release's. A new interpreter of this venv imports the installed
     package instead and does the refresh; its messages go straight to the
     terminal. Best-effort: an interpreter that cannot be started or exits
     non-zero is reported but never fails the upgrade.
@@ -487,7 +512,7 @@ def _refresh_credential_guard_in_new_interpreter() -> None:
         # The environment is inherited as is: the refresh resolves the same
         # home directory and prints to the same terminal as this process.
         rc = subprocess.run(
-            _guard_refresh_cmd(),
+            _refresh_cmd(),
             stdin=subprocess.DEVNULL,
             check=False,
         ).returncode
@@ -497,8 +522,8 @@ def _refresh_credential_guard_in_new_interpreter() -> None:
         failure = type(exc).__name__
     if rc != 0:
         typer.echo(
-            f"Credential-guard refresh skipped ({failure}); "
-            "re-run `mureo configure` to update it.",
+            f"Credential-guard and MCP registration refresh skipped ({failure}); "
+            "re-run `mureo configure` to update them.",
             err=True,
         )
 
@@ -507,16 +532,17 @@ def _post_upgrade_refresh() -> None:
     """Make a successful upgrade actually take effect.
 
     The deployed skills (bundle + plugin native), the installed
-    credential-guard hooks, and any always-on daemon otherwise keep the
-    pre-upgrade version: skills are not re-copied, stale hooks stay in the host
-    configs, and the daemon holds old code in memory. Refresh all of them so
+    credential-guard hooks, the MCP registrations, and any always-on daemon
+    otherwise keep the pre-upgrade version: skills are not re-copied, stale
+    hooks and launch arguments stay in the host configs, and the daemon holds
+    old code in memory. Refresh all of them so
     ``mureo upgrade`` is a single, reliable step, then report on the one the
     refresh cannot always finish — the deployed skills of a host it does not
     write to (#728).
     """
     _refresh_deployed_skills()
     _refresh_native_skills()
-    _refresh_credential_guard_in_new_interpreter()
+    _refresh_in_new_interpreter()
     _restart_managed_service()
     _report_skill_freshness()
 
@@ -551,9 +577,9 @@ def upgrade(
         "--no-refresh",
         help=(
             "Skip the post-upgrade refresh (re-deploying skills, upgrading "
-            "installed credential-guard hooks, and restarting the always-on "
-            "service). By default a successful upgrade refreshes all three "
-            "so the new version actually takes effect."
+            "credential-guard hooks and MCP registrations, restarting the "
+            "always-on service). By default a successful upgrade refreshes "
+            "them all so the new version actually takes effect."
         ),
     ),
 ) -> None:

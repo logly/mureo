@@ -216,11 +216,13 @@ Add to your MCP client configuration:
   "mcpServers": {
     "mureo": {
       "command": "python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
 ```
+
+`-P` keeps the folder the host is opened in off the import path; it needs Python 3.11 or later.
 
 The MCP server exposes tools for Google Ads, Meta Ads, and Search Console over stdio, plus any plugin / bridged-platform tools that are configured — including Amazon Ads under Amazon's own tool names and the bundled ChatGPT Ads tools (`chatgpt_ads_*`) (see *Plugin platforms* above).
 

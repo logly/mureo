@@ -35,6 +35,7 @@ from typing import Any
 
 from mureo.demo.installer import materialize
 from mureo.demo.scenarios import get_scenario
+from mureo.launch_args import mcp_server_args
 
 
 class DesktopInstallError(Exception):
@@ -95,6 +96,11 @@ def _wrapper_body(workspace: Path, python_executable: str) -> str:
     reads/writes BYOD data inside that workspace (``<workspace>/byod/``)
     rather than the global ``~/.mureo/byod/``. This lets demo and real
     workspaces coexist without ``rm -rf`` between them.
+
+    The interpreter arguments are :func:`mureo.launch_args.mcp_server_args`,
+    so the workspace the wrapper changes into, which may be a folder that
+    existed before, is not on the import path. ``python_executable`` is
+    the interpreter running this installer, whose version they are for.
     """
     quoted_workspace = shlex.quote(str(workspace))
     quoted_byod_dir = shlex.quote(str(workspace / "byod"))
@@ -110,7 +116,7 @@ def _wrapper_body(workspace: Path, python_executable: str) -> str:
         f"cd {quoted_workspace}\n"
         "# Workspace-local BYOD so demo and real setups can coexist.\n"
         f"export MUREO_BYOD_DIR={quoted_byod_dir}\n"
-        f'exec {quoted_python} -m mureo.mcp "$@"\n'
+        f'exec {quoted_python} {shlex.join(mcp_server_args())} "$@"\n'
     )
 
 

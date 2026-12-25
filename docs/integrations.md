@@ -137,7 +137,7 @@ Community-maintained MCP servers exist for HubSpot and Salesforce. Quality and c
   "mcpServers": {
     "mureo": {
       "command": "python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     },
     "hubspot": {
       "command": "npx",
@@ -149,6 +149,8 @@ Community-maintained MCP servers exist for HubSpot and Salesforce. Quality and c
   }
 }
 ```
+
+`-P` keeps the folder the host is opened in off the import path; it needs Python 3.11 or later.
 
 > **Note**: The HubSpot package name above is a placeholder. Check the official HubSpot or community MCP documentation for the correct package name and configuration.
 

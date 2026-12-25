@@ -14,12 +14,18 @@ from pathlib import Path
 
 import pytest
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # pragma: no cover
+    import tomli as tomllib
+
 from mureo.cli.setup_codex import (  # noqa: I001
     _MCP_CONFIG_BLOCK,
     install_codex_credential_guard,
     install_codex_mcp_config,
     install_codex_skills,
 )
+from mureo.launch_args import LEGACY_MCP_SERVER_ARGS, mcp_server_args
 from mureo.web.codex_mcp import (
     is_codex_server_installed,
     remove_codex_mcp_block,
@@ -47,7 +53,14 @@ class TestInstallCodexMcpConfig:
         # command must be the interpreter running mureo (sys.executable), not a
         # bare "python" that may be missing or lack mureo installed.
         assert f"command = {json.dumps(sys.executable)}" in text
-        assert '"-m"' in text and '"mureo.mcp"' in text
+        assert f"args = {json.dumps(mcp_server_args())}" in text
+
+    def test_block_is_valid_toml_with_the_launch_args(self) -> None:
+        """``json.dumps`` of the quote-free args is a TOML string array."""
+        parsed = tomllib.loads(_MCP_CONFIG_BLOCK)
+        server = parsed["mcp_servers"]["mureo"]
+        assert server == {"command": sys.executable, "args": mcp_server_args()}
+        assert tuple(server["args"]) != LEGACY_MCP_SERVER_ARGS
 
     def test_preserves_existing_content(self, home: Path) -> None:
         config = home / ".codex" / "config.toml"

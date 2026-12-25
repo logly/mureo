@@ -2485,9 +2485,11 @@ class TestReexecRunner:
     """
 
     def test_reexecs_same_command_as_python_m_mureo(self) -> None:
-        """The command is rebuilt as ``<python> -m mureo <original args>`` so it
-        works for both the console-script and ``-m`` launch styles."""
+        """The command is rebuilt as ``<python> <cli_args()> <original args>``
+        so it works for both the console-script and ``-m`` launch styles,
+        without importing from the working directory."""
         import mureo.web.handlers as handlers_mod
+        from mureo.launch_args import cli_args
 
         with (
             patch("mureo.web.handlers.time.sleep"),
@@ -2498,7 +2500,7 @@ class TestReexecRunner:
             handlers_mod._reexec_runner()
         mock_execv.assert_called_once_with(
             "/usr/bin/python3",
-            ["/usr/bin/python3", "-m", "mureo", "configure", "--serve"],
+            ["/usr/bin/python3", *cli_args(), "configure", "--serve"],
         )
 
     def test_ends_running_sign_ins_before_the_reexec(self) -> None:

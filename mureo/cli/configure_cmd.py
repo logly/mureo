@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import typer
 
+from mureo.cli.mcp_registration_refresh import report_mcp_registration_refresh
 from mureo.logging_setup import LOG_LEVEL_ENV, configure_log_path
 from mureo.web import run_configure_wizard
 from mureo.web.instance import DEFAULT_CONFIGURE_PORT
@@ -17,6 +18,24 @@ configure_app = typer.Typer(
     ),
     invoke_without_command=True,
 )
+
+
+def _serve_daemon(port: int) -> None:
+    """Serve headless until a stop signal.
+
+    The daemon contract: never open a browser, never cap the lifetime
+    (``timeout_seconds=None``).
+    """
+    typer.echo(
+        "Starting mureo configuration daemon on "
+        f"127.0.0.1:{port} (loopback only, headless)..."
+    )
+    run_configure_wizard(
+        open_browser=False,
+        timeout_seconds=None,
+        preferred_port=port,
+    )
+    typer.echo("Configure daemon stopped.")
 
 
 @configure_app.callback(invoke_without_command=True)
@@ -73,19 +92,12 @@ def configure(
     typer.echo(
         f"Logs: {configure_log_path()} (raise detail with {LOG_LEVEL_ENV}=DEBUG)"
     )
+    # An install upgraded without ``mureo upgrade`` (the UI's own upgrade,
+    # which restarts this command, or ``pip install -U``) still holds the
+    # MCP registrations of the release before; rewrite the stale ones.
+    report_mcp_registration_refresh()
     if serve:
-        # Headless daemon contract: never open a browser, never cap the
-        # lifetime (``timeout_seconds=None`` → serve until a stop signal).
-        typer.echo(
-            "Starting mureo configuration daemon on "
-            f"127.0.0.1:{port} (loopback only, headless)..."
-        )
-        run_configure_wizard(
-            open_browser=False,
-            timeout_seconds=None,
-            preferred_port=port,
-        )
-        typer.echo("Configure daemon stopped.")
+        _serve_daemon(port)
         return
 
     typer.echo("Starting mureo configuration UI on 127.0.0.1 (loopback only)...")

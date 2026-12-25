@@ -15,7 +15,7 @@ is wrapped in a tagged region::
     # >>> mureo-mcp:mureo >>>
     [mcp_servers.mureo]
     command = "python"
-    args = ["-m", "mureo.mcp"]
+    args = ["-P", "-m", "mureo.mcp"]
     # <<< mureo-mcp:mureo <<<
 
 Only the lines of the server's own block are ever read or rewritten; every
@@ -38,9 +38,9 @@ hold keys, comments and sub-tables the renderer cannot express. A write
 first checks that every line is a kind :mod:`mureo.web.codex_table` can
 classify ("plain") and that no header of the id sits outside it, then
 changes only the lines it needs: an env toggle adds, replaces or deletes one
-key line, a removal deletes the table, and a provider install replaces the
-table with a tagged region only when that loses nothing. An env toggle leaves
-the table untagged.
+key line, an ``args`` update replaces the ``args`` line, a removal deletes
+the table, and a provider install replaces the table with a tagged region
+only when that loses nothing. An env toggle leaves the table untagged.
 
 Conflict safety
 ---------------
@@ -67,6 +67,7 @@ import tempfile
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from mureo.launch_args import mcp_server_args
 from mureo.web.codex_table import (
     COMMAND_RE,
     ENV_LINE_RE,
@@ -79,10 +80,12 @@ from mureo.web.codex_table import (
     inline_env_has,
     inline_env_line,
     is_plain_block,
+    main_key_line,
     misspelled_header_present,
     set_env_lines,
     split_outside,
     table_span,
+    toml_string_value,
     unset_env_lines,
 )
 from mureo.web.host_paths import get_host_paths
@@ -97,9 +100,11 @@ __all__ = [
     "installed_codex_server_ids",
     "is_codex_server_installed",
     "read_codex_server_env",
+    "read_mureo_launch_codex",
     "remove_codex_mcp_block",
     "remove_codex_server_block",
     "resolve_codex_config_path",
+    "set_mureo_args_codex",
     "set_mureo_disable_env_codex",
     "unset_mureo_disable_env_codex",
 ]
@@ -256,41 +261,12 @@ def _render_region(server_id: str, block: Mapping[str, Any]) -> str:
 
 _ARGS_RE = re.compile(r"^args\s*=\s*\[(?P<body>.*)\]\s*$")
 _ITEM_RE = re.compile(STRING_TOKEN)
-
-
-_TOML_UNESCAPE = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
-
-
-def _unescape_toml(value: str) -> str:
-    """Inverse of :func:`_toml_str` — a single left-to-right scan.
-
-    Chained ``str.replace`` calls are NOT a correct inverse: after ``\\\\``
-    collapses to one backslash, a following ``n``/``t``/``"`` would be
-    mis-read as an escape. A windows ``command`` like ``C:\\nina`` (rendered
-    on disk as ``"C:\\\\nina"``) must round-trip back to ``C:\\nina``, not
-    ``C:<newline>ina`` — otherwise the env-toggle re-render emits invalid
-    TOML and Codex fails to parse the whole file. A scanner consumes the
-    backslash and exactly one following char, so it is order-independent.
-    """
-    out: list[str] = []
-    i, n = 0, len(value)
-    while i < n:
-        ch = value[i]
-        if ch == "\\" and i + 1 < n:
-            nxt = value[i + 1]
-            out.append(_TOML_UNESCAPE.get(nxt, "\\" + nxt))
-            i += 2
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
-
-
-def _toml_string_value(token: str) -> str:
-    """Decode one :data:`STRING_TOKEN` match (basic or literal string)."""
-    if token.startswith("'"):
-        return token[1:-1]
-    return _unescape_toml(token[1:-1])
+# An ``args`` line a one-line edit may replace: one array of strings and
+# nothing after it. ``_ARGS_RE`` also matches a line whose trailing comment
+# ends in ``]``, and replacing that line would drop the comment.
+_ARGS_ONLY_RE = re.compile(
+    r"^args\s*=\s*\[\s*(?:(?:" + STRING_TOKEN + r")\s*(?:,\s*|(?=\])))*\]$"
+)
 
 
 def _parse_region(region_text: str, server_id: str) -> dict[str, Any]:
@@ -322,24 +298,24 @@ def _parse_region(region_text: str, server_id: str) -> dict[str, Any]:
         if section == "env":
             m = ENV_LINE_RE.match(line)
             if m:
-                env[m.group("key")] = _toml_string_value(m.group("val"))
+                env[m.group("key")] = toml_string_value(m.group("val"))
             continue
         cmd = COMMAND_RE.match(line) if section == "server" else None
         arr = _ARGS_RE.match(line) if section == "server" else None
         if cmd:
-            command = _toml_string_value(cmd.group("val"))
+            command = toml_string_value(cmd.group("val"))
         elif arr:
             items = _ITEM_RE.findall(arr.group("body"))
-            args = [_toml_string_value(i) for i in items]
+            args = [toml_string_value(i) for i in items]
     # Repair a hand-trimmed region: if the command/args lines were removed or
     # malformed, re-rendering the parsed block would emit `command = ""`, which
     # breaks Codex's launch of the mureo MCP. Restore the canonical mureo
-    # invocation (sys.executable -m mureo.mcp) so an env-toggle re-render can
-    # never blank the command.
+    # invocation (sys.executable, mcp_server_args()) so an env-toggle
+    # re-render can never blank the command.
     if server_id == _MUREO_SERVER_ID and not command:
         command = sys.executable
         if not args:
-            args = ["-m", "mureo.mcp"]
+            args = mcp_server_args()
     return {"command": command, "args": args, "env": env}
 
 
@@ -427,14 +403,18 @@ def _edit_untagged_env(
     return text[: span[0]] + "".join(edited) + text[span[1] :]
 
 
-def _atomic_write_text(path: Path, content: str) -> None:
-    """Write ``content`` atomically (temp file + fsync + rename)."""
+def _atomic_write_text(path: Path, content: str, newline: str | None = None) -> None:
+    """Write ``content`` atomically (temp file + fsync + rename).
+
+    ``newline`` is the line ending written for each line of ``content``;
+    ``None`` is the platform's.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=path.name + ".", suffix=".tmp", dir=path.parent
     )
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as fh:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
@@ -443,6 +423,12 @@ def _atomic_write_text(path: Path, content: str) -> None:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
         raise
+
+
+def _newline_of(path: Path) -> str:
+    """The line ending ``path`` uses: CRLF when any line has one, else LF."""
+    with path.open(encoding="utf-8", newline="") as fh:
+        return "\r\n" if "\r\n" in fh.read() else "\n"
 
 
 def _collapse_seam(head: str, tail: str) -> str:
@@ -632,6 +618,89 @@ def unset_mureo_disable_env_codex(config_path: Path, env_var: str) -> bool:
     :func:`set_mureo_disable_env_codex`.
     """
     return _toggle_disable_env(config_path, env_var, enable=False)
+
+
+def _launch_block(
+    config_path: Path, text: str
+) -> tuple[tuple[int, int], list[str]] | None:
+    """Span and lines of the mureo block for an ``args`` edit, or ``None``.
+
+    A tagged region (of either writer) and an untagged table alike: the edit
+    changes one line, so every other byte is kept whoever wrote the block.
+    Raises :class:`CodexConfigConflictError` for a block that is not plain,
+    or a duplicate or split table, or whose ``args`` line is not one string
+    array.
+    """
+    span = _region_span(text, _MUREO_SERVER_ID)
+    if span is not None and _duplicate_block_present(text, _MUREO_SERVER_ID):
+        raise _unsafe_error(config_path, _MUREO_SERVER_ID)
+    span = span or _plain_span(text, _MUREO_SERVER_ID, config_path)
+    if span is None:
+        return None
+    block = text[span[0] : span[1]]
+    lines = block.splitlines(keepends=True)
+    args = main_key_line(lines, _MUREO_SERVER_ID, "args")
+    if not is_plain_block(block, _MUREO_SERVER_ID) or (
+        args is not None and _ARGS_ONLY_RE.match(lines[args].strip()) is None
+    ):
+        raise _unsafe_error(config_path, _MUREO_SERVER_ID)
+    return span, lines
+
+
+def read_mureo_launch_codex(config_path: Path) -> dict[str, Any] | None:
+    """``{"command", "args"}`` of ``[mcp_servers.mureo]``, ``None`` if absent.
+
+    Read under the checks :func:`set_mureo_args_codex` writes under, and
+    raises like it. A missing or unreadable value reads as ``None``.
+    """
+    text = _read_for_write(config_path, _MUREO_SERVER_ID)
+    block = _launch_block(config_path, text)
+    if block is None:
+        return None
+    lines = block[1]
+    found: dict[str, Any] = {"command": None, "args": None}
+    command = main_key_line(lines, _MUREO_SERVER_ID, "command")
+    cmd = COMMAND_RE.match(lines[command].strip()) if command is not None else None
+    if cmd:
+        found["command"] = toml_string_value(cmd.group("val"))
+    args = main_key_line(lines, _MUREO_SERVER_ID, "args")
+    arr = _ARGS_RE.match(lines[args].strip()) if args is not None else None
+    if arr:
+        items = _ITEM_RE.findall(arr.group("body"))
+        found["args"] = [toml_string_value(item) for item in items]
+    return found
+
+
+def set_mureo_args_codex(config_path: Path, args: list[str]) -> bool:
+    """Replace only the ``args`` line of ``[mcp_servers.mureo]``.
+
+    Every other line of the file is kept as it is, and so are the line's
+    indentation and the file's line endings (a file that mixes LF and CRLF
+    comes back with CRLF). ``False`` when there is no block or ``args`` line, or
+    it already holds ``args``. Raises :class:`CodexConfigConflictError`,
+    writing nothing, like :func:`read_mureo_launch_codex`.
+    """
+    text = _read_for_write(config_path, _MUREO_SERVER_ID)
+    block = _launch_block(config_path, text)
+    if block is None:
+        return False
+    span, lines = block
+    index = main_key_line(lines, _MUREO_SERVER_ID, "args")
+    if index is None:
+        return False
+    old = lines[index]
+    body = old.rstrip("\r\n")
+    indent = body[: len(body) - len(body.lstrip())]
+    new = f"{indent}args = {_toml_str_array(args)}{old[len(body):]}"
+    if new == old:
+        return False
+    edited = "".join([*lines[:index], new, *lines[index + 1 :]])
+    _atomic_write_text(
+        config_path,
+        text[: span[0]] + edited + text[span[1] :],
+        newline=_newline_of(config_path),
+    )
+    return True
 
 
 def is_codex_server_installed(config_path: Path, server_id: str) -> bool:

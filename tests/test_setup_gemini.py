@@ -17,6 +17,7 @@ import pytest
 
 # Module under test does not exist yet — drives RED.
 from mureo.cli.setup_gemini import install_gemini_extension  # noqa: I001
+from mureo.launch_args import LEGACY_MCP_SERVER_ARGS, mcp_server_args
 
 
 @pytest.fixture
@@ -40,7 +41,8 @@ class TestInstallGeminiExtension:
         mcp = data.get("mcpServers", {})
         assert "mureo" in mcp
         assert mcp["mureo"]["command"] == sys.executable
-        assert mcp["mureo"]["args"] == ["-m", "mureo.mcp"]
+        assert mcp["mureo"]["args"] == mcp_server_args()
+        assert tuple(mcp["mureo"]["args"]) != LEGACY_MCP_SERVER_ARGS
 
     def test_updates_stale_version_and_mcp(self, home: Path) -> None:
         manifest = home / ".gemini" / "extensions" / "mureo" / "gemini-extension.json"

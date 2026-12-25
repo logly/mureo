@@ -16,6 +16,7 @@ file, writing it and refusing an edit are left to :mod:`mureo.web.codex_mcp`.
 from __future__ import annotations
 
 import re
+import string
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -33,9 +34,11 @@ __all__ = [
     "inline_env_has",
     "inline_env_line",
     "is_plain_block",
+    "main_key_line",
     "misspelled_header_present",
     "set_env_lines",
     "split_outside",
+    "toml_string_value",
     "table_span",
     "unset_env_lines",
 ]
@@ -231,6 +234,87 @@ def _key_line_re(key: str) -> re.Pattern[str]:
     """A ``key = …`` line for ``key``, bare or quoted."""
     k = re.escape(key)
     return re.compile(r"^\s*(?:" + k + r"|\"" + k + r"\"|'" + k + r"')\s*=")
+
+
+def main_key_line(lines: list[str], server_id: str, key: str) -> int | None:
+    """Index of the ``key = …`` line of the ``[mcp_servers.<id>]`` table.
+
+    Only the table's own lines count: a key of the same name in one of its
+    sub-tables (``[mcp_servers.<id>.env]``) or before the header does not.
+    """
+    header = _sub_header_re(server_id, "")
+    key_re = _key_line_re(key)
+    in_main = False
+    for index, raw in enumerate(lines):
+        line = raw.strip()
+        if line.startswith("["):
+            in_main = header.match(line) is not None
+        elif in_main and key_re.match(raw):
+            return index
+    return None
+
+
+_TOML_UNESCAPE = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
+
+#: Hex digits after ``\u`` / ``\U``. ``mureo setup codex`` writes ``command``
+#: with ``json.dumps``, which spells a non-ASCII path character this way.
+_TOML_UNICODE_ESCAPE = {"u": 4, "U": 8}
+
+_LAST_CODE_POINT = 0x10FFFF
+
+
+def _escaped_char(digits: str, width: int) -> str | None:
+    r"""The character of a ``\uXXXX`` / ``\UXXXXXXXX`` escape, else ``None``.
+
+    ``None`` for anything TOML does not accept there: too few digits, a
+    non-hex digit, a surrogate or a value past the last code point.
+    """
+    if len(digits) != width or any(d not in string.hexdigits for d in digits):
+        return None
+    code = int(digits, 16)
+    if code > _LAST_CODE_POINT or 0xD800 <= code <= 0xDFFF:
+        return None
+    return chr(code)
+
+
+def _unescape_toml(value: str) -> str:
+    """Decode the body of a TOML basic string — a single left-to-right scan.
+
+    Chained ``str.replace`` calls are NOT a correct inverse: after ``\\\\``
+    collapses to one backslash, a following ``n``/``t``/``"`` would be
+    mis-read as an escape. A windows ``command`` like ``C:\\nina`` (rendered
+    on disk as ``"C:\\\\nina"``) must round-trip back to ``C:\\nina``, not
+    ``C:<newline>ina`` — otherwise the env-toggle re-render emits invalid
+    TOML and Codex fails to parse the whole file. A scanner consumes the
+    backslash and exactly one following char, so it is order-independent.
+    A unicode escape is decoded too, so a path reads back as the string
+    ``sys.executable`` holds.
+    """
+    out: list[str] = []
+    i, n = 0, len(value)
+    while i < n:
+        ch = value[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = value[i + 1]
+            width = _TOML_UNICODE_ESCAPE.get(nxt, 0)
+            char = _escaped_char(value[i + 2 : i + 2 + width], width) if width else None
+            if char is not None:
+                out.append(char)
+                i += 2 + width
+                continue
+            out.append(_TOML_UNESCAPE.get(nxt, "\\" + nxt))
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def toml_string_value(token: str) -> str:
+    """Decode one :data:`STRING_TOKEN` match (basic or literal string)."""
+    if token.startswith("'"):
+        return token[1:-1]
+    return _unescape_toml(token[1:-1])
 
 
 def env_section(lines: list[str], server_id: str) -> tuple[int, int] | None:

@@ -17,11 +17,14 @@ touch the user's real Claude Desktop config or ``~/.local/bin``.
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from mureo.launch_args import mcp_server_args
 
 # The generated MCP wrapper is a POSIX ``#!/bin/bash`` script with an
 # exec bit and ``export VAR=`` lines; ``mureo install-desktop`` itself
@@ -94,7 +97,8 @@ def test_install_generates_executable_wrapper(fake_home: Path) -> None:
     body = wrapper.read_text(encoding="utf-8")
     assert body.startswith("#!/bin/bash")
     assert f"cd {fake_home / 'mureo'}" in body
-    assert "-m mureo.mcp" in body
+    assert f" {shlex.join(mcp_server_args())} " in body
+    assert not body.rstrip().endswith("python -m mureo.mcp")
 
 
 @_posix_wrapper_only

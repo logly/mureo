@@ -34,6 +34,7 @@ from mureo.cli.setup_codex import (
     install_codex_credential_guard,
     remove_codex_credential_guard,
 )
+from mureo.launch_args import mcp_server_args
 
 # Read through the modules (not bound to names here) so monkeypatched
 # provider installers and settings writers are honoured at call time.
@@ -95,7 +96,7 @@ def _install_desktop_mcp(home: Path | None) -> ActionResult:
         # bare executable + split args. ``sys.executable`` is the
         # absolute interpreter so Desktop spawns the right Python.
         wrote = install_desktop_mcp_block(
-            config_path, sys.executable, ["-m", "mureo.mcp"]
+            config_path, sys.executable, mcp_server_args()
         )
     except Exception as exc:  # noqa: BLE001 — any fault is a failed internal_error
         logger.exception("install_mureo_mcp (desktop) failed")
@@ -120,9 +121,7 @@ def _install_codex_mcp(home: Path | None) -> ActionResult:
     """Register the ``[mcp_servers.mureo]`` block in the Codex config (TOML)."""
     try:
         config_path = resolve_codex_config_path(home)
-        wrote = install_codex_mcp_block(
-            config_path, sys.executable, ["-m", "mureo.mcp"]
-        )
+        wrote = install_codex_mcp_block(config_path, sys.executable, mcp_server_args())
     except Exception as exc:  # noqa: BLE001 — any fault is a failed internal_error
         logger.exception("install_mureo_mcp (codex) failed")
         return ActionResult.failed("internal_error", type(exc).__name__)

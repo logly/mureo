@@ -15,6 +15,8 @@ The server communicates over stdin/stdout using the MCP JSON-RPC protocol. It is
 
 ## Client Configuration
 
+`-P` keeps the folder the host is opened in off the import path; it needs Python 3.11 or later.
+
 ### Claude Desktop
 
 Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS), or run `mureo install-desktop`:
@@ -24,7 +26,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
   "mcpServers": {
     "mureo": {
       "command": "python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
@@ -39,7 +41,7 @@ Add to `.cursor/mcp.json` in your project root:
   "mcpServers": {
     "mureo": {
       "command": "python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
@@ -56,7 +58,7 @@ file. To wire it by hand:
 ```toml
 [mcp_servers.mureo]
 command = "python"
-args = ["-m", "mureo.mcp"]
+args = ["-P", "-m", "mureo.mcp"]
 ```
 
 mureo also finds a block written this way, or one whose tag comments were
@@ -78,7 +80,7 @@ If mureo is installed in a virtual environment, use the full path to the Python 
   "mcpServers": {
     "mureo": {
       "command": "/path/to/venv/bin/python",
-      "args": ["-m", "mureo.mcp"]
+      "args": ["-P", "-m", "mureo.mcp"]
     }
   }
 }
@@ -91,7 +93,7 @@ Or use `uv` to run it:
   "mcpServers": {
     "mureo": {
       "command": "uv",
-      "args": ["run", "python", "-m", "mureo.mcp"]
+      "args": ["run", "python", "-P", "-m", "mureo.mcp"]
     }
   }
 }

@@ -92,6 +92,7 @@ from mureo.core.runtime_context import (
 )
 from mureo.core.scrub import scrub_capped, scrub_text
 from mureo.core.secret_store import FilesystemSecretStore, SecretStoreError
+from mureo.launch_args import cli_args
 from mureo.logging_setup import safe_http_log_line
 from mureo.mcp.plugin_audit import _MAX_STR
 from mureo.meta_ads.accounts import (
@@ -136,11 +137,7 @@ from mureo.web.env_var_writer import (
     remove_credential_section,
     write_credential_env_var,
 )
-from mureo.web.extensions import (
-    FILENAME_PATTERN,
-    NAME_PATTERN,
-    SUBPATH_PATTERN,
-)
+from mureo.web.extensions import FILENAME_PATTERN, NAME_PATTERN, SUBPATH_PATTERN
 from mureo.web.heartbeat import post_heartbeat
 from mureo.web.hosted_connect import (
     post_providers_confirm,
@@ -272,8 +269,8 @@ def _reexec_runner() -> None:
     stop signal, no second sleep. Extracted (not a closure) so it is
     unit-testable with ``time.sleep`` / ``os.execv`` patched.
 
-    The command is rebuilt as ``<python> -m mureo <original args>`` (works for
-    both the ``mureo`` entry point and ``python -m mureo``) rather than
+    The command is rebuilt as ``<python> <cli_args()> <original args>`` (works
+    for both the ``mureo`` entry point and ``python -m mureo``) rather than
     replaying a console-script shim path that may not be re-executable. NOTE:
     on Windows ``os.execv`` is emulated as spawn-new-process + exit-current
     (new PID, no true in-place replace); the Windows service (which is NOT
@@ -283,7 +280,7 @@ def _reexec_runner() -> None:
     time.sleep(_RESTART_RESPONSE_GRACE_SECONDS)
     logger.info("re-exec for interactive (unsupervised) configure restart")
     stop_all_signins()  # atexit does not run on os.execv
-    os.execv(sys.executable, [sys.executable, "-m", "mureo", *sys.argv[1:]])
+    os.execv(sys.executable, [sys.executable, *cli_args(), *sys.argv[1:]])
 
 
 def _request_interactive_reexec() -> None:

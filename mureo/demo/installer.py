@@ -212,9 +212,11 @@ def _state_json(scenario: Scenario) -> str:
 def _mcp_json() -> str:
     """Claude Code MCP registration pointing at the local mureo server.
 
-    ``python -m mureo.mcp`` matches the entry point used by
-    ``mureo/cli/setup_codex.py`` so the demo and the real install path
-    stay in sync if one changes.
+    ``python -m mureo.mcp`` is the entry point the real install path
+    registers too, but without the ``-P`` of
+    :func:`mureo.launch_args.mcp_server_args`: ``python`` is whatever is
+    first on ``PATH``, so its version (``-P`` needs 3.11) is unknown, and
+    the folder the host opens is the demo workspace this installer made.
     """
     config = {
         "mcpServers": {

@@ -127,6 +127,9 @@ mureo/
 │                            #   registered before entry-point discovery by both the MCP server
 │                            #   and the configure UI; imports neither mcp nor web (#992)
 ├── throttle.py              # Rate limiting (token bucket + rolling hourly cap)
+├── launch_args.py           # The interpreter args of every mureo launch by another program
+│                            #   (MCP registrations, CLI re-exec, picker child): `-P`, or a
+│                            #   `-c` program on Python 3.10, so the working directory is not imported
 ├── installed_packages.py    # The installed mureo / mureo-* distributions (PEP 503 names), shared
 │                            #   by `mureo upgrade` and the dashboard's About / update / upgrade (#863)
 ├── google_ads/              # Google Ads API client
@@ -296,7 +299,9 @@ mureo/
 │   ├── auth_cmd.py          # mureo auth setup (terminal) / status / check-*
 │   ├── configure_cmd.py     # mureo configure — launches the local browser configuration UI
 │   ├── service_cmd.py       # mureo service install / status / restart / uninstall (auto-start daemon)
-│   ├── upgrade_cmd.py       # mureo upgrade [--all] — upgrades mureo + plugins, re-deploys skills
+│   ├── upgrade_cmd.py       # mureo upgrade [--all] — upgrades mureo + plugins, re-deploys skills,
+│   │                        #   refreshes guard hooks and MCP registrations in a new interpreter
+│   ├── mcp_registration_refresh.py # Rewrites legacy `-m mureo.mcp` registrations (args only) per host
 │   ├── skill_status.py      # Deployed workflow skills current / stale / missing (#728), read by
 │   │                        #   upgrade_cmd and web/status_collector.py (#863)
 │   ├── byod_cmd.py          # mureo byod import / status / remove / clear (Bring Your Own Data)
