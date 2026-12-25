@@ -2,7 +2,7 @@
 name: _mureo-report-persist
 description: "mureo: daily-check persistence steps — report summary, per-window rollups, day-grain history, display contract."
 metadata:
-  version: 0.56.5
+  version: 0.56.6
   openclaw:
     category: "advertising"
     requires:
