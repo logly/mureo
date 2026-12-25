@@ -2,7 +2,7 @@
 name: _mureo-shared
 description: "mureo: Shared patterns for authentication, security rules, and output formatting."
 metadata:
-  version: 0.53.0
+  version: 0.56.3
   openclaw:
     category: "advertising"
     requires:
@@ -97,6 +97,8 @@ mureo auth check-google
 # Check Meta Ads credentials (masked output)
 mureo auth check-meta
 ```
+
+These commands cover only the built-in Google Ads / Meta Ads / Amazon Ads credentials; an account configured through a plugin's own tool family is not listed in them, so their "Not authenticated" is not evidence that a platform is unconnected. For a platform served by a plugin's tool family (see *Namespaced built-in variants* below), a successful read with that family is the check.
 
 ## Tool Selection (host-portable patterns)
 
@@ -543,7 +545,7 @@ STATE.json schema and the status vocabulary contract: `../_mureo-state-schema/SK
 | Command | Description |
 |---------|-------------|
 | `mureo auth setup` | Interactive auth wizard — records the Google Ads `customer_id` / Meta `account_id` |
-| `mureo auth status` | Show authentication status |
+| `mureo auth status` | Show authentication status (built-in credentials only) |
 | `mureo auth check-google` | Verify Google Ads credentials (masked) |
 | `mureo auth check-meta` | Verify Meta Ads credentials (masked) |
 | `mureo configure` | Launch the local configuration / Reports UI |

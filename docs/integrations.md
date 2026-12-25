@@ -171,11 +171,22 @@ claude mcp add --transport http tiktok-ads \
 
 Then run `/mcp` in Claude Code, select `tiktok-ads`, choose **Authenticate**, and sign in with your **TikTok for Business** account. `mureo configure` and `mureo providers add tiktok-ads-official` do not register it locally; they print the steps to add it as a Claude.ai custom connector instead (requires a paid Claude plan), and the dashboard reflects the connected state. `claude mcp add` above is the manual alternative.
 
-> **Note**: The official TikTok MCP is in beta; its tool surface may change. On **Claude Desktop**, add it via **Settings → Connectors → Add custom connector** with the URL above; on **Codex** it is not yet wired.
+On **Codex**, Codex registers it itself. When `mureo configure` runs for Codex, the setup wizard's TikTok card and the dashboard's TikTok row have a **Connect** button: mureo runs `codex mcp add tiktok-ads --url https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer` (or `codex mcp login <name>` when the endpoint is already registered under some name), Codex opens the TikTok for Business sign-in in your browser, and the row turns to connected once `codex mcp list --json` reports a stored credential. Restart Codex afterwards so it loads the TikTok tools. Pressing the button again reopens the sign-in; a sign-in left unfinished is ended after 10 minutes, and the page stops waiting at the same time and says it could not confirm the sign-in (reload the page if you did finish it). If Codex already has a different server named `tiktok-ads`, mureo leaves it alone and asks you to remove or rename it first; if the `tiktok-ads` server is turned off in Codex, mureo leaves it off and asks you to turn it on in Codex's MCP server settings first.
+
+mureo looks for the `codex` executable on `PATH` and, on macOS, also inside the desktop app (`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`, or the same path under `~/Applications`), so an install of the desktop app alone works too. The app's bundled location on Windows is not looked up. When no executable is found, the button shows the steps for the Codex app's own screen instead: **Settings → MCP servers → Add server**, name `tiktok-ads`, **Streamable HTTP**, the URL above, save and restart, then **Authenticate** next to `tiktok-ads`. The desktop app, the CLI and the IDE extension share `~/.codex/config.toml`, so a server added in any of them is seen by the others. From a terminal, the same is:
+
+```bash
+codex mcp add tiktok-ads \
+  --url https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer
+```
+
+If that sign-in was interrupted, run `codex mcp login tiktok-ads`.
+
+> **Note**: The official TikTok MCP is in beta; its tool surface may change. On **Claude Desktop**, add it via **Settings → Connectors → Add custom connector** with the URL above.
 
 ### Authentication
 
-Interactive browser OAuth via your TikTok for Business account on first connect. mureo never stores or handles a TikTok token — Claude Code (or a Claude.ai custom connector) brokers the sign-in. These credentials are separate from your other platform credentials.
+Interactive browser OAuth via your TikTok for Business account on first connect. mureo never stores or handles a TikTok token — the AI host brokers the sign-in: Claude Code or a Claude.ai custom connector, or Codex itself on Codex. These credentials are separate from your other platform credentials.
 
 ## Amazon Ads
 

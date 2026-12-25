@@ -60,20 +60,24 @@ Two guards are installed:
     (``date +%Y-%m-%d``, ``git log --format=%h``, ``awk '{printf "%.2f",
     $1}'``, ``grep '100%'``, a commit message reading ``30% faster``) do
     not: the shape it refuses is a ``%`` template building ``x.y``;
-  - brace structure the expansion budget could not resolve: more than
-    eight groups in one command, an inert span nested past the passes the
-    mapping is given, or an expansion whose normalized text exceeds the
-    byte budget, in the first reading set; and in a quoted string or a
+  - brace structure the expansion budget could not resolve: in the first
+    reading set, a single word holding more than sixteen groups, an inert
+    span nested past the passes the mapping is given, or a word whose
+    strings exceed the byte budget, and a word that needs expanding after
+    the words before it have spent the command's work total; and in a
+    quoted string or a
     here-document body the second set reads, a group it cannot enumerate,
     or an indivisible run of comma-bearing groups with no space anywhere
     between them — eleven or more two-way ones, a single group of more than
     1,024 alternatives, three or more letter ranges, or group-bearing words
-    whose candidates pass the total — a run a shell re-reading the string
-    would multiply too.  The first set spends its budget over all its
-    readings at once; the second spends a bounded budget per word, over the
-    inner shell's own words, and counts only the words that hold a group,
-    and it keeps whole a group whose space sits in a group nested in it,
-    which bash would split;
+    whose candidates pass the string total — a run a shell re-reading the
+    string would multiply too — or a word reached after the work total.
+    Both sets spend a bounded budget per word, so groups in different words
+    do not multiply, and a work total counted over every pass of every
+    occurrence of every word; the second set also counts the strings of the
+    words that hold a group, and splits on the inner shell's own words, and it
+    keeps whole a group whose space sits in a group nested in it, which bash
+    would split;
   - an expansion whose body *ends* on a prefix of the directory's name,
     which is what reading the result as text of unknown extent costs.  A
     bare ``.`` is such a prefix, so ``echo $(ls .)`` denies although what it
@@ -82,12 +86,30 @@ Two guards are installed:
     cost is that the body has to end there — ``echo $(ls -a)``, ``echo
     $(basename a.txt)``, ``cd $(dirname a/b.txt)`` and ``diff <(sort a)
     <(sort b)`` are all allowed;
+  - a dot-leading word with a bracket the guard does not read as a
+    plain list of characters: ``ls .mure[o`` and an unquoted ``jq .[]``
+    deny although bash takes both brackets literally, and so do a
+    negation, a range of letters or a slice written straight after a
+    dot (``ls *.[a-z]``, ``cp *.[!o] dir``, ``echo ${f%.[^.]*}``, ``case
+    $x in .[^.]*)``, ``jq .[1:3]``).  From such a bracket on, the word
+    is read as ``*``, because a class bash does close there can hold
+    text the guard's reading of the word stops at, take its ``]`` from
+    an expansion, or have been written in the other letter case.  A
+    whole class listing letters, digits, ``_``, ``.`` and ranges of
+    digits is read exactly, so ``jq .[0].name``, ``ls *.[ch]``, ``rm
+    *.[0-9]`` and ``cat .git[hi]gnore`` are allowed, as are the jq
+    filters and the ``case`` pattern in quotes;
   - brace structure whose contents did not resolve: a ``{...}`` the shell
     would expand whose contents hold both a separator and an expansion
     (``echo {a, $(date)}``, ``echo {a, $x}``), or a separator of the second
     kind.  Bash expands neither, so nothing real is refused by the first
     half; the second half costs a comma-bearing group written around text
     in another language, measured with the here-document bullet below.
+    Such a span lies across words, so it is read with every string a word
+    makes side by side, which also refuses one whose ``..`` and ``*/``
+    come from two different strings of the same word (``echo {a
+    {.,*}{.,/}}``) — text nobody types, and nothing bash makes of it
+    reaches the directory.
     Both are the price of failing closed on contents the guard cannot
     account for rather than ignoring them, and both say so in their own
     reason rather than borrowing the budget's;
@@ -257,12 +279,18 @@ overruns, and that process exits non-zero *without* printing the deny
 JSON — which is precisely the non-blocking case where the tool call
 proceeds.  A guard that is merely slow is a guard that is bypassed, and a
 4 MB command of nested brace groups used to take it there: no answer in
-45 seconds, 1.95 GB resident.  Three bounds keep that shut, all of them
-cheap: the command is refused unread above 64 KB, expansion is budgeted on
-total normalized bytes rather than on how many candidates there are, and a
-pass that has to revert stops the loop instead of letting the remaining
-seven recompute and discard the same expansion.  Multi-megabyte bombs now
-answer in about a fifth of a second.  Nothing legitimate comes near 64 KB;
+45 seconds, 1.95 GB resident.  These bounds keep that shut, all of them
+cheap: the command is refused unread above 64 KB; expansion is budgeted on
+normalized bytes per word, and over the command on the work every pass did
+(its bytes and a fixed cost per string) rather than on how many candidates
+are left, and a word stops at the pass that spends what is left of that
+total; a pass that has to revert stops the loop instead of letting the
+remaining passes recompute and discard the same expansion; and a pattern
+ending in brackets nothing closes is answered without matching it, because
+matching looks for each one's closer and a long run of them made that
+quadratic.  Multi-megabyte bombs now answer in about a fifth of a second,
+and the shapes found to cost the most at 64 KB in a few seconds.  Nothing
+legitimate comes near 64 KB;
 if that ever stops being true, raise the bound deliberately rather than
 letting the work grow to fit.
 

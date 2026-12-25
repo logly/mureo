@@ -633,7 +633,8 @@ _WEB_SERVER_MODULES = ("mureo.web.server", "mureo.web.handlers")
 _WEB_LEAVES_ALONE = (
     "import json, sys\n"
     "import mureo.web.service, mureo.web.instance, mureo.installed_packages\n"
-    "import mureo.cli.skill_status, mureo.cli.upgrade_cmd\n"
+    "import mureo.web.codex_mcp, mureo.web.codex_table\n"
+    "import mureo.cli.skill_status, mureo.cli.upgrade_cmd, mureo.cli.setup_codex\n"
     f"print(json.dumps(sorted(m for m in {_WEB_SERVER_MODULES!r}"
     " if m in sys.modules)))\n"
 )
@@ -646,11 +647,16 @@ _WEB_PACKAGE = "mureo.web"
 _CLI_PACKAGE = "mureo.cli"
 
 #: The ``web`` modules any ``cli`` module may import (each with its
-#: submodules): leaves that do not load the configure server.
+#: submodules): leaves that do not load the configure server. The Codex
+#: config editor (``codex_mcp``, with ``codex_table`` and ``host_paths``
+#: below it) is one, so ``mureo setup codex`` and ``mureo configure`` share
+#: the rule for whether ``[mcp_servers.mureo]`` is registered.
 _WEB_LEAVES_FOR_CLI = (
     "mureo.web.instance",
     "mureo.web.service",
     "mureo.web.report_clients",
+    "mureo.web.codex_mcp",
+    "mureo.web.codex_table",
 )
 
 #: ``(cli module, web module)`` pairs allowed beyond the leaves: the

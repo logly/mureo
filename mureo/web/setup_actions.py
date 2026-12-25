@@ -279,7 +279,7 @@ def set_native_preference(
         if spec is None:
             return ActionResult.refused("invalid_platform")
         if spec.install_kind == "hosted_http":
-            if not config_writer.is_hosted_provider_connected(spec):
+            if not config_writer.is_hosted_provider_connected(spec, host):
                 return ActionResult.refused("connector_not_connected")
         elif not _registered_in_registry(host, spec.id, registry):
             return ActionResult.refused("provider_not_installed")
@@ -910,23 +910,21 @@ def confirm_hosted_provider(
 def hosted_provider_status(host: str = _HOST_CODE) -> dict[str, bool]:
     """Connected-state for every ``hosted_http`` catalog provider.
 
-    mureo never registers a hosted provider in the config file (it can't
-    — Meta has no OAuth DCR), so the file-parse status always reports it
-    absent. This probes ``claude mcp list`` (timeout-bounded, never
-    raises) so the dashboard can show ``✓`` once the user has finished
-    the account-level Connector browser setup. Returns ``{id: bool}``.
+    mureo never registers a hosted provider in the config file, so the
+    file-parse status always reports it absent. This probes the host's
+    MCP listing (timeout-bounded, never raises) so the dashboard can show
+    ``✓`` once the user has finished the browser sign-in: ``codex mcp
+    list --json`` on Codex (a provider not registered there, e.g. Meta,
+    reads ``False``), ``claude mcp list`` elsewhere (absent on Desktop ⇒
+    all ``False``, which drives the "use Connectors" UI). ``{id: bool}``.
 
     Deliberately a SEPARATE endpoint, NOT folded into ``collect_status``:
     the subprocess/network probe must not slow every ``/api/status`` poll
-    nor leak a real ``claude`` subprocess into the broad status test
-    surface. ``host`` is accepted for symmetry; detection is via the
-    Claude Code ``claude`` CLI (absent on Desktop ⇒ all ``False``, which
-    correctly drives the "use Connectors" UI there).
+    nor leak a real CLI subprocess into the broad status test surface.
     """
-    del host  # detection is CLI-based; absent ⇒ False (correct for Desktop)
     try:
         return {
-            spec.id: config_writer.is_hosted_provider_connected(spec)
+            spec.id: config_writer.is_hosted_provider_connected(spec, host)
             for spec in catalog.get_catalog()
             if spec.install_kind == "hosted_http"
         }

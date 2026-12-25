@@ -48,8 +48,10 @@ jobs:
       fail-fast: false
       matrix:
         # 3.10 is the supported floor (and the interpreter #486 reproduced
-        # on); 3.12 is the recommended current version.
-        python-version: ["3.10", "3.12"]
+        # on); 3.12 is the recommended current version; 3.14 is the newest
+        # supported version, where a dependency that stops installing shows
+        # up first.
+        python-version: ["3.10", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -73,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        python-version: ["3.10", "3.12", "3.14"]
     steps:
       # Checked out for scripts/quickstart_smoke.sh only — the package
       # under test is the one pip pulls from PyPI.

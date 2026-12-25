@@ -53,11 +53,13 @@ class TestStaticAllowList:
             "app.html",
             "app.css",
             "app.js",
+            "connection.js",
             "landing.js",
             "wizard.js",
             "wizard_provider_choice.js",
             "wizard_platforms.js",
             "connector_url_row.js",
+            "hosted_connect.js",
             "auth_wizards.js",
             "plugin_disconnect.js",
             "auth_wizards_plugin.js",
@@ -85,6 +87,7 @@ class TestStaticAllowList:
             html.index(f"/static/{name}")
             for name in (
                 "connector_url_row.js",
+                "hosted_connect.js",
                 "auth_wizards_meta.js",
                 "auth_wizards_plugin.js",
                 "wizard_install_slots.js",
@@ -96,6 +99,15 @@ class TestStaticAllowList:
         assert auth_bundle == sorted(auth_bundle)
         assert html.index("/static/plugin_disconnect.js") < html.index(
             "/static/dashboard_plugins.js"
+        )
+        assert html.index("/static/hosted_connect.js") < html.index(
+            "/static/dashboard_setup.js"
+        )
+        # The connection notice reads MUREO at call time and is read by
+        # app.js's postJson and the About tab's restart flow.
+        assert html.index("/static/app.js") < html.index("/static/connection.js")
+        assert html.index("/static/connection.js") < html.index(
+            "/static/dashboard_about.js"
         )
 
 

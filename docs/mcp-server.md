@@ -59,6 +59,16 @@ command = "python"
 args = ["-m", "mureo.mcp"]
 ```
 
+mureo also finds a block written this way, or one whose tag comments were
+dropped when `codex mcp add` / `codex mcp remove` rewrote the file, by its
+`[mcp_servers.<id>]` table. It edits such a table line by line (the
+native/official toggle changes one env line, removal deletes the table) and
+keeps every other line as it is; when the table holds something it cannot
+edit safely, such as a multi-line value, an inline `env = { … }` the change
+would touch, or a header spelled another way (`[mcp_servers."mureo"]`), it
+refuses and changes nothing. See "OpenAI Codex CLI" in
+`docs/cli.md`.
+
 ### Using a Virtual Environment
 
 If mureo is installed in a virtual environment, use the full path to the Python interpreter:

@@ -134,15 +134,15 @@ class TestPluginOAuthCallbackKeysParity:
 @pytest.mark.unit
 class TestTikTokHostedNoteKeysParity:
     """EN/JA parity for the TikTok hosted-provider dashboard setup notes
-    (Claude Code / Desktop / Codex). TikTok is a ``hosted_http`` provider
-    like Meta but supports OAuth dynamic client registration, so it carries
-    its own note set distinct from Meta's (asserted against the bundled
-    i18n.json directly — no JS harness)."""
+    (Claude Code / Desktop; on Codex the row is the Connect control, whose
+    keys are below). TikTok is a ``hosted_http`` provider like Meta but
+    supports OAuth dynamic client registration, so it carries its own note
+    set distinct from Meta's (asserted against the bundled i18n.json
+    directly)."""
 
     _KEYS = (
         "dashboard.provider_tiktok_oauth_note",
         "dashboard.provider_tiktok_desktop_note",
-        "dashboard.provider_tiktok_codex_note",
     )
 
     def test_keys_present_and_nonempty_in_both_locales(self) -> None:
@@ -173,6 +173,7 @@ class TestTikTokWizardKeysParity:
         "wizard.platforms.tiktok_ads",
         "wizard.provider_banner.tiktok_ads",
         "wizard.completed.pending_tiktok",
+        "wizard.completed.pending_tiktok_codex",
     )
 
     def test_keys_present_and_nonempty_in_both_locales(self) -> None:
@@ -187,8 +188,62 @@ class TestTikTokWizardKeysParity:
 
     def test_prose_reminder_is_distinct_translation(self) -> None:
         data = _load_i18n()
-        key = "wizard.completed.pending_tiktok"
-        assert data["en"][key] != data["ja"][key], f"{key} not localized"
+        for key in (
+            "wizard.completed.pending_tiktok",
+            "wizard.completed.pending_tiktok_codex",
+        ):
+            assert data["en"][key] != data["ja"][key], f"{key} not localized"
+
+    def test_codex_reminder_points_at_the_connect_button(self) -> None:
+        """On Codex the Setup tab's Connect button registers TikTok and opens
+        the sign-in, so the reminder names that button in its own wording
+        and gives no terminal command."""
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            text = data[locale]["wizard.completed.pending_tiktok_codex"]
+            button = data[locale]["connector.tiktok_codex_button"]
+            assert button in text, locale
+            assert "codex mcp" not in text, locale
+            assert "/mcp" not in text, locale
+
+
+@pytest.mark.unit
+class TestTikTokCodexConnectKeysParity:
+    """EN/JA presence and distinct translations for the Connect control of
+    TikTok on Codex (``mureo/_data/web/hosted_connect.js``), and the retired
+    terminal-command note staying gone."""
+
+    _KEYS = (
+        "connector.tiktok_codex_idle",
+        "connector.tiktok_codex_button",
+        "connector.tiktok_codex_started",
+        "connector.tiktok_codex_again",
+        "connector.tiktok_codex_connected",
+        "connector.tiktok_codex_manual",
+        "connector.tiktok_codex_conflict",
+        "connector.tiktok_codex_disabled",
+        "connector.tiktok_codex_timeout",
+    )
+
+    def test_keys_present_and_distinct_in_both_locales(self) -> None:
+        data = _load_i18n()
+        for key in self._KEYS:
+            for locale in ("en", "ja"):
+                value = data[locale].get(key)
+                assert isinstance(value, str) and value.strip(), (locale, key)
+            assert data["en"][key] != data["ja"][key], f"{key} not localized"
+
+    def test_the_fallback_steps_name_the_server_and_its_transport(self) -> None:
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            text = data[locale]["connector.tiktok_codex_manual"]
+            assert "tiktok-ads" in text, locale
+            assert "Streamable HTTP" in text, locale
+
+    def test_the_terminal_command_note_is_gone(self) -> None:
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            assert "dashboard.provider_tiktok_codex_note" not in data[locale]
 
 
 @pytest.mark.unit
@@ -825,3 +880,43 @@ class TestPluginServedPlatformKeysParity:
                     assert (
                         placeholder in data[locale][key]
                     ), f"{locale}/{key} lost {placeholder}"
+
+
+@pytest.mark.unit
+class TestConnectionNoticeKeysParity:
+    """The notice shown when the configure server has stopped, has come back
+    on a newer mureo, or has come back as it was
+    (``mureo/_data/web/connection.js``)."""
+
+    _KEYS = (
+        "connection.stopped_title",
+        "connection.stopped_body_before",
+        "connection.stopped_body_after",
+        "connection.updated",
+        "connection.reload",
+        "connection.reconnected",
+        "connection.unreachable",
+    )
+
+    def test_keys_present_and_nonempty_in_both_locales(self) -> None:
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            block = data[locale]
+            for key in self._KEYS:
+                assert key in block, f"{key} missing from i18n.json '{locale}'"
+                assert (
+                    isinstance(block[key], str) and block[key].strip()
+                ), f"{key} empty in '{locale}'"
+
+    def test_keys_are_distinct_translations(self) -> None:
+        data = _load_i18n()
+        for key in self._KEYS:
+            assert data["en"][key] != data["ja"][key], f"{key} not localized"
+
+    def test_no_markup_in_the_strings(self) -> None:
+        """The command sits in its own ``<code>`` element between the two
+        halves of the body, so no string carries markup."""
+        data = _load_i18n()
+        for locale in ("en", "ja"):
+            for key in self._KEYS:
+                assert "<" not in data[locale][key], f"{locale}/{key}"

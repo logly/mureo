@@ -57,7 +57,7 @@
     let res;
     try {
       // Send the client's known host so the server self-heals a stale/reset
-      // session host (see handlers._resolve_host).
+      // session host (see handlers.resolve_host).
       res = await MUREO.postJson("/api/setup/basic/clear", {
         host: MUREO.state.status && MUREO.state.status.host,
       });
@@ -112,7 +112,7 @@
 
   function failureText(table, outcome) {
     const code = outcome.code || "request_failed";
-    return table[code] ? MUREO.t(table[code]) : code;
+    return table[code] ? MUREO.t(table[code]) : MUREO.failureCodeText(code);
   }
 
   // ----- Demo section -------------------------------------------------

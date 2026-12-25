@@ -425,6 +425,12 @@ mureo/
 │                            #   `mureo providers add` and the configure UI install use it (#945).
 │                            #   It also holds the env-var allow-list; providers imports only core,
 │                            #   and web/env_var_writer.py imports the table back (web -> providers).
+│                            #   hosted_signin.py starts a hosted provider's browser sign-in through
+│                            #   the host's CLI (`codex mcp add` / `codex mcp login`, TikTok on Codex),
+│                            #   one detached process per provider, ended after 10 minutes, at exit
+│                            #   and before the restart paths (stop_all_signins); it reads
+│                            #   Codex's listing through config_writer, which also finds the
+│                            #   executable inside the macOS desktop app when PATH has none.
 ├── learning/                # /learn knowledge base + advisor federation client
 ├── creative_studio/         # Creative Studio: image providers, art-direction scoring, HTML/CSS composer
 │                            #   providers/_base.py holds the ImageProvider protocol and the helpers the
@@ -460,6 +466,16 @@ mureo/
     │                        #   send_steps for the multi-step routes: 200 per-step envelope, or
     │                        #   500 basic_setup_failed / basic_clear_failed + "steps" when every
     │                        #   step failed (#891)
+    ├── heartbeat.py         # POST /api/heartbeat: {"status": "ok", "version"}. Every gated POST
+    │                        #   is activity (do_POST → ConfigureWizard.note_activity), and
+    │                        #   server.py stops after --timeout-seconds without any; the page's
+    │                        #   side is _data/web/connection.js (heartbeat every 30 s, the
+    │                        #   "server has stopped" bar, reload on a version change)
+    ├── hosted_connect.py    # The hosted-provider routes (POST /api/providers/confirm, /connect,
+    │                        #   /hosted-status), served from here as handler + payload functions;
+    │                        #   connect maps providers.hosted_signin's outcome to an ActionResult
+    │                        #   (ok / noop / manual, or refused / failed); the page's control is
+    │                        #   _data/web/hosted_connect.js (wizard card + Setup tab row)
     ├── plugin_oauth_revoke.py # Plugin Disconnect + best-effort RFC 7009 revocation of a stored
     │                        #   token at AccountOAuthConfig.revoke_url, on re-auth and Disconnect (#970);
     │                        #   Disconnect then calls the provider's on_oauth_disconnected hook (#985)

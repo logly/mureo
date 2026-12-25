@@ -393,6 +393,11 @@ mureo/
 │                        #   native-disable gate, shared by `mureo providers add` and the
 │                        #   configure UI install route (#945); holds the env-var allow-list
 │                        #   that web/env_var_writer.py imports back (providers -> core only)
+│                        #   hosted_signin.py: start a hosted provider's browser sign-in through
+│                        #   `codex mcp add` / `codex mcp login` (TikTok on Codex), one detached
+│                        #   process per provider, ended by stop_all_signins at exit and before
+│                        #   the web restart paths; config_writer._codex_bin also finds the
+│                        #   executable inside the macOS desktop app when PATH has none
 ├── policy/              # Built-in policy gates (strategy_gate) — ship with OSS, run by default
 │   ├── guardrails.py         # The `## Guardrails` parser (Guardrails, parse_guardrails,
 │   │                         #   guardrails_from_entries); imports nothing from context, so
@@ -414,10 +419,20 @@ mureo/
 ├── byod/                # Bring Your Own Data — CSV-backed offline analysis (see BYOD Mode below)
 ├── web/                 # Local `mureo configure` UI — stdlib http.server on 127.0.0.1 (no web framework)
 │   │                    #   web imports cli helper modules by public names; cli imports only the
-│   │                    #   web leaves (instance, service, report_clients) and configure_cmd;
+│   │                    #   web leaves (instance, service, report_clients, codex_mcp, codex_table) and configure_cmd;
 │   │                    #   no web submodule loads server.py unless it needs it (#863)
+│   ├── codex_mcp.py     # ~/.codex/config.toml writer: tagged [mcp_servers.<id>] regions, untagged
+│   │                    #   tables found by header and edited line by line or refused
+│   ├── codex_table.py   # Pure line helpers for an untagged table: span, the "plain" check, env edits
 │   ├── action_result.py # ActionResult + send_result: the one failure mapping of action routes (#864);
 │   │                    #   send_steps: multi-step envelope, 500 + "steps" only when every step failed (#891)
+│   ├── heartbeat.py     # POST /api/heartbeat (status + version); any gated POST is activity and
+│   │                    #   the server stops after --timeout-seconds without one; the page's
+│   │                    #   side is _data/web/connection.js (heartbeat, "server has stopped" bar)
+│   ├── hosted_connect.py # The hosted-provider routes (POST /api/providers/confirm, /connect,
+│   │                    #   /hosted-status) as handler + payload functions; connect is the Connect
+│   │                    #   action over providers/hosted_signin.py, its page control is
+│   │                    #   _data/web/hosted_connect.js (wizard card + Setup tab row)
 │   ├── static_assets.py # The files GET /static/<name> may serve (_STATIC_ALLOWLIST) and their
 │   │                    #   content types; add a new mureo/_data/web/ file here
 │   ├── _extension_contributions.py # StaticAsset / ViewContribution / DashboardCard, re-exported by extensions.py
@@ -580,7 +595,7 @@ These families are not tied to a single ad platform. Tool names are the exact MC
 
 ## Coding Standards
 
-- Python 3.10+
+- Python 3.10 to 3.14 (code must run on every version in the range)
 - PEP 8 compliance
 - Type annotations on all function signatures
 - `frozen=True` on all dataclasses

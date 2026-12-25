@@ -335,7 +335,6 @@ KNOWN_OVER_LIMIT: dict[tuple[str, str], int] = {
     ("mureo/policy/pattern_scan.py", "_scan"): 122,
     ("mureo/policy/strategy_gate.py", "evaluate_guardrails"): 244,
     ("mureo/providers/config_writer.py", "add_provider_to_claude_settings"): 97,
-    ("mureo/providers/config_writer.py", "hosted_provider_connectivity"): 61,
     ("mureo/providers/mureo_env.py", "add_provider_and_disable_in_mureo"): 64,
     ("mureo/providers/mureo_env.py", "set_mureo_disable_env"): 53,
     ("mureo/rollback/executor.py", "execute_rollback"): 131,
@@ -361,7 +360,7 @@ KNOWN_OVER_LIMIT: dict[tuple[str, str], int] = {
     ("mureo/web/report_document.py", "_build_platform_conflicts"): 52,
     ("mureo/web/report_labels.py", "platform_display_name"): 58,
     ("mureo/web/reports.py", "build_report_summary"): 144,
-    ("mureo/web/server.py", "run_configure_wizard"): 152,
+    ("mureo/web/server.py", "run_configure_wizard"): 138,
     ("mureo/web/setup_actions.py", "_install_provider_code"): 59,
     ("mureo/web/setup_actions.py", "_install_provider_codex"): 52,
     ("mureo/web/setup_actions.py", "_install_provider_desktop"): 75,
@@ -410,7 +409,7 @@ KNOWN_OVER_LIMIT_JS: dict[tuple[str, str], int] = {
 
 # shrink-only; remove an entry when you fix it, never add one
 KNOWN_LONG_FILES: dict[str, int] = {
-    "mureo/_data/web/auth_wizards_meta.js": 831,
+    "mureo/_data/web/auth_wizards_meta.js": 828,
     "mureo/_data/web/dashboard_plugins.js": 850,
     "mureo/_data/web/dashboard_reports_detail.js": 910,
     "mureo/_data/web/dashboard_reports_report.js": 845,
@@ -428,7 +427,7 @@ KNOWN_LONG_FILES: dict[str, int] = {
     "mureo/mcp/tools_creative_studio.py": 806,
     "mureo/mcp/tools_mureo_context.py": 1416,
     "mureo/web/auth_wizard.py": 1427,
-    "mureo/web/handlers.py": 2273,
+    "mureo/web/handlers.py": 2254,
     "mureo/web/setup_actions.py": 1131,
 }
 

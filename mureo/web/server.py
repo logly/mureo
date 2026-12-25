@@ -136,6 +136,11 @@ class ConfigureWizard:
         # together and host_snapshot() reads both together (#407). Separate from
         # _lock (server lifecycle) to avoid coupling the two concerns.
         self._host_lock = threading.Lock()
+        # When the page last did something (see note_activity). Written by the
+        # HTTP threads, read by the wait loop on the main thread. Construction
+        # counts as the first activity, so the idle limit starts at launch.
+        self._activity_lock = threading.Lock()
+        self._last_activity = time.monotonic()
 
     @staticmethod
     def _discover_providers_safely() -> None:
@@ -205,7 +210,7 @@ class ConfigureWizard:
     def set_host(self, host: str) -> None:
         """Switch the Claude host and recompute path resolution.
 
-        No-op when ``host`` is already the session host (``_resolve_host``
+        No-op when ``host`` is already the session host (``resolve_host``
         relays the client's host on every host-carrying POST) or when it is
         not an allow-listed host — the rebuild is not free (the credentials
         override may resolve a runtime-context factory).
@@ -307,12 +312,29 @@ class ConfigureWizard:
         """Set when the CLI loop should stop serving and exit."""
         return self._stop
 
+    def note_activity(self) -> None:
+        """Record that the page did something, pushing the idle stop back.
+
+        Called for every POST that passed the Host, body and CSRF gates
+        (``ConfigureHandler.do_POST``), the page's heartbeat included. A GET
+        never counts: any page open in the browser can send one to the
+        loopback port, and it must not be able to keep the server running.
+        """
+        with self._activity_lock:
+            self._last_activity = time.monotonic()
+
+    def idle_seconds(self) -> float:
+        """Seconds since the last :meth:`note_activity` (or construction)."""
+        with self._activity_lock:
+            last = self._last_activity
+        return time.monotonic() - last
+
     def request_stop(self) -> None:
         """Ask ``run_configure_wizard`` to stop serving and return.
 
         Called from a SIGINT/SIGTERM handler or the ``/api/shutdown``
         route so the terminal is freed the moment the user finishes (or
-        presses Ctrl+C) instead of blocking until ``timeout_seconds``.
+        presses Ctrl+C) instead of blocking until the idle limit.
         """
         self._stop.set()
 
@@ -385,6 +407,30 @@ class ConfigureWizard:
         return dataclasses.replace(paths, credentials_path=resolved)
 
 
+def _wait_for_stop(
+    wizard: ConfigureWizard, timeout_seconds: float | None, fd: int | None
+) -> None:
+    """Block until a stop is requested or the page has been idle too long.
+
+    The limit counts time without activity (:meth:`ConfigureWizard.note_activity`),
+    not time since launch: an open page sends a heartbeat, so a server stops
+    on its own only once nothing has used it for ``timeout_seconds``.
+    ``None`` (headless serve) means no limit: block until ``request_stop``
+    (SIGTERM/SIGINT). Cooked mode is re-asserted on every tick (#227);
+    ``force_cooked_mode`` is a no-op on a non-TTY, so the daemon never depends
+    on a terminal.
+    """
+    while not wizard.stop_event.is_set():
+        wait_for = _COOKED_REASSERT_SECONDS
+        if timeout_seconds is not None:
+            remaining = timeout_seconds - wizard.idle_seconds()
+            if remaining <= 0:
+                return
+            wait_for = min(wait_for, remaining)
+        wizard.stop_event.wait(timeout=wait_for)
+        force_cooked_mode(fd)
+
+
 def run_configure_wizard(
     *,
     home: Path | None = None,
@@ -404,8 +450,9 @@ def run_configure_wizard(
     ephemeral port. ``0`` (the default) keeps pure-ephemeral behaviour.
 
     ``timeout_seconds`` (#241 Phase 2 — headless serve): the interactive
-    default ``600.0`` auto-stops the wait loop after ten minutes. Passing
-    ``None`` removes the cap entirely, so the server runs indefinitely
+    default ``600.0`` auto-stops the wait loop after ten minutes without
+    activity from the page (see :func:`_wait_for_stop`). Passing
+    ``None`` removes the limit entirely, so the server runs indefinitely
     until SIGTERM/SIGINT (or ``request_stop``) — the mode the auto-start
     service uses. ``None`` is the daemon signal throughout: with it the
     function skips opening a browser even on reuse (the service IS the
@@ -476,7 +523,8 @@ def run_configure_wizard(
 
     # Stop the moment the user finishes (UI POSTs /api/shutdown ->
     # request_stop), presses Ctrl+C (SIGINT) or the process is asked to
-    # terminate (SIGTERM); fall back to timeout_seconds as a hard cap.
+    # terminate (SIGTERM); otherwise once the page has been idle for
+    # timeout_seconds.
     # An explicit signal handler that sets the stop Event is reliable in
     # this multi-threaded process (the HTTP server runs on a daemon
     # thread) where bare KeyboardInterrupt delivery is not. Signal
@@ -503,23 +551,7 @@ def run_configure_wizard(
         # No-op on a non-TTY either way.
         fd = terminal_fd()
         force_cooked_mode(fd)
-        # ``timeout_seconds is None`` (headless serve) means no deadline:
-        # block until ``request_stop`` (SIGTERM/SIGINT) with no hard cap.
-        # ``terminal_fd``/``force_cooked_mode`` are no-ops on a non-TTY, so
-        # the daemon never depends on a terminal.
-        deadline = (
-            None if timeout_seconds is None else time.monotonic() + timeout_seconds
-        )
-        while not wizard.stop_event.is_set():
-            if deadline is None:
-                wait_for = _COOKED_REASSERT_SECONDS
-            else:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                wait_for = min(_COOKED_REASSERT_SECONDS, remaining)
-            wizard.stop_event.wait(timeout=wait_for)
-            force_cooked_mode(fd)
+        _wait_for_stop(wizard, timeout_seconds, fd)
     except KeyboardInterrupt:
         # Belt-and-braces: if a KeyboardInterrupt still surfaces (e.g.
         # the handler could not be installed), treat it as a stop.

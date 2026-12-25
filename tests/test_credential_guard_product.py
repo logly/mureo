@@ -274,3 +274,13 @@ class TestResourceBounds:
         not read the command, so it cannot say the command is safe."""
         assert self._decide("echo " + "z" * (65536 - 5), seconds=15) == "allow"
         assert self._decide("echo " + "z" * (65537 - 5), seconds=15) == "deny"
+
+    def test_a_run_of_unclosed_brackets_is_answered_quickly(self) -> None:
+        """A pattern ending in a long run of brackets nothing closes is read
+        as unknown from the first of them, so ``fnmatch`` never looks for the
+        closer of each one from where it stands."""
+        run = "[" * 60000
+        reaching = "cat ~/.mureo/credentials.json; : ." + run
+        assert self._decide(reaching, seconds=15) == "deny"
+        assert self._decide("echo ok; : ." + run, seconds=15) == "deny"
+        assert self._decide("echo ok; : x" + run, seconds=15) == "allow"

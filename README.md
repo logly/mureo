@@ -55,7 +55,7 @@ mureo ships its own connectors for Google Ads, Meta Ads, and Search Console toda
 
 ## Quick start — see it work in 2 minutes
 
-All you need is Python 3.10+ and [Claude Code](https://claude.com/claude-code) (Cursor, Codex CLI, and Gemini CLI work too — see [Other agents and hosts](#other-agents-and-hosts)). The **demo scenario** runs on synthetic data, so it needs no ad-account credentials, no OAuth, and no sign-up:
+All you need is Python 3.10–3.14 and [Claude Code](https://claude.com/claude-code) (Cursor, Codex CLI, and Gemini CLI work too — see [Other agents and hosts](#other-agents-and-hosts)). The **demo scenario** runs on synthetic data, so it needs no ad-account credentials, no OAuth, and no sign-up:
 
 ```bash
 pip install mureo
@@ -338,6 +338,8 @@ mureo auth check-google
 mureo auth check-meta
 ```
 
+These commands cover only the built-in Google Ads / Meta Ads / Amazon Ads credentials. An account configured through a plugin's own tool family is not listed in them; a successful read with that tool family is the check.
+
 Full schema, environment-variable reference, and per-host setup: **[Authentication Guide →](docs/authentication.md)**
 
 ### Strategy context
@@ -354,7 +356,7 @@ Two local files drive strategy-aware operations. Run `/onboard` to generate them
 
 **ChatGPT Ads** is read and changed through OpenAI's Advertiser API by a provider that ships with mureo: ten read tools for the ad account, its spending limits, campaigns, ad groups, ads, insights and the change history, and eleven change tools (pause / activate, rename, schedule, budget, bids, the account daily spending limit), each recorded in `action_log` with a reversal. Further tools create campaigns, ad groups and ads (always paused) and archive them, upload images, preview ads and search locations; creates, archives and uploads are recorded without a reversal. Further tools create custom audiences and add or remove their members from a local file (emails and phone numbers are hashed on the machine), set up pixels and conversion events, and report conversions; audience, pixel and event creates and membership changes are recorded without a reversal. Create an Ads API key on the Settings page in Ads Manager for your own ad account (one key reads one ad account) and paste it on the **ChatGPT Ads** card of `mureo configure`, or set `CHATGPT_ADS_API_KEY`. Set `MUREO_DISABLE_CHATGPT_ADS=1` to switch the provider off. **[ChatGPT Ads guide →](docs/chatgpt-ads.md)**
 
-**TikTok Ads** is supported through TikTok's official hosted MCP (the "TikTok for Business MCP Server"). mureo ships it as the `tiktok-ads-official` provider — mureo does not register it locally: the `mureo configure` dashboard and `mureo providers add tiktok-ads-official` print the steps to add it as a Claude.ai custom connector (requires a paid Claude plan), and you then sign in with your TikTok for Business account in the browser (no developer token required). Once connected, workflow commands treat `tiktok_ads` as a first-class platform: `/daily-check` and the reports include it, and confirmed changes are recorded in the action log. mureo-native analytics (anomaly baselines, RSA audit) remain Google / Meta specific.
+**TikTok Ads** is supported through TikTok's official hosted MCP (the "TikTok for Business MCP Server"). mureo ships it as the `tiktok-ads-official` provider — mureo does not register it locally: the `mureo configure` dashboard and `mureo providers add tiktok-ads-official` print the steps to add it as a Claude.ai custom connector (requires a paid Claude plan), and you then sign in with your TikTok for Business account in the browser (no developer token required). On Codex, the dashboard's **Connect** button has Codex register it and opens the same sign-in instead (see [docs/integrations.md](docs/integrations.md#tiktok-ads)). Once connected, workflow commands treat `tiktok_ads` as a first-class platform: `/daily-check` and the reports include it, and confirmed changes are recorded in the action log. mureo-native analytics (anomaly baselines, RSA audit) remain Google / Meta specific.
 
 mureo's workflow commands leverage GA4 data (conversion rates, user behavior, landing page performance) when a GA4 MCP server — e.g. [Google Analytics MCP](https://github.com/googleanalytics/google-analytics-mcp) — is configured alongside mureo. GA4 is optional; all commands work without it. mureo also works alongside any other MCP server in the same session, and workflow commands incorporate their data when available. Setup walkthroughs: **[Integrations Guide →](docs/integrations.md)**
 
@@ -385,7 +387,7 @@ pytest --cov=mureo --cov-report=term-missing  # with coverage
 ruff check mureo/ && black mureo/ && mypy mureo/  # lint & format
 ```
 
-Python 3.10+ required. See [CONTRIBUTING.md](CONTRIBUTING.md) for full development guidelines.
+Python 3.10–3.14 required. See [CONTRIBUTING.md](CONTRIBUTING.md) for full development guidelines.
 
 ## License
 

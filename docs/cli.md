@@ -74,7 +74,9 @@ mureo setup codex
 
 Full parity with Claude Code. Installs:
 
-1. MCP server configuration as a tagged `[mcp_servers.mureo]` block in `~/.codex/config.toml` (append-only; refuses to overwrite an untagged pre-existing `[mcp_servers.mureo]`).
+1. MCP server configuration as a tagged `[mcp_servers.mureo]` block in `~/.codex/config.toml` (append-only). Whether mureo is registered is decided from the `[mcp_servers.mureo]` table, not from the tag comments: `codex mcp add` / `codex mcp remove` rewrite the file and drop comments, so an existing table (a trailing comment on its header allowed) counts as installed and nothing is appended next to it, while tag lines left without a table get the block appended again.
+
+   `mureo configure` finds a block without its tag comments by its `[mcp_servers.<id>]` header and does not re-render it. The native/official toggle adds, replaces or deletes the one `MUREO_DISABLE_<platform>` line in its `[mcp_servers.<id>.env]` sub-table (adding the sub-table when there is none), removal deletes the table with its sub-tables, and a provider install replaces the table with a tagged block only when the table holds nothing but `command`, `args` and env keys the install sets. Every other line of the file is kept as it is. mureo refuses to write, and changes nothing, when such a table has a line it cannot classify (a multi-line string or array, a dotted key), is split around another table, keeps its env as an inline `env = { … }` the change would touch, or holds more than an install would write; it also refuses when a tagged block's header appears a second time, and for any write to a server whose table header the file also spells another way (`[mcp_servers."mureo".env]`, `[ mcp_servers.mureo ]`), since mureo reads only the `[mcp_servers.<id>]` spelling. Edit the table by hand or remove it, then retry. `mureo setup codex` counts such a differently spelled `mureo` header as installed.
 2. Credential guard — PreToolUse hooks in `~/.codex/hooks.json` (Read + Bash) that block any tool call that would touch `~/.mureo/credentials*`.
 3. Workflow commands as **Codex skills** at `~/.codex/skills/<command>/SKILL.md` with YAML frontmatter. Users invoke them with `$daily-check`, `$onboard`, … or via the `/skills` picker. (Codex CLI 0.117.0+ no longer surfaces `~/.codex/prompts/`, per [openai/codex#15941](https://github.com/openai/codex/issues/15941); re-running `mureo setup codex` also deletes stale prompt files that mureo owns, while leaving user-authored prompts alone.)
 4. Shared mureo skills at `~/.codex/skills/mureo-*/`.
@@ -102,7 +104,8 @@ Passing the platform flags alongside `--skip-auth` (or under a non-TTY) emits a 
 ## Authentication Commands
 
 ```bash
-# Show authentication status for all platforms
+# Show authentication status of the built-in Google Ads / Meta Ads / Amazon Ads
+# credentials (an account a plugin's own tool family reaches is not listed)
 mureo auth status
 
 # Check Google Ads credentials (masked output)
@@ -192,7 +195,7 @@ mureo learn tiers                             # which knowledge tiers are config
 
 ## Configure UI & Always-On Service
 
-`mureo configure` normally runs the browser UI on demand and stops when idle. To keep it running across reboots — so the dashboard (including the read-only **Reports** tab) is always reachable — register it as a user-level auto-start service.
+`mureo configure` normally runs the browser UI on demand and stops when idle: after `--timeout-seconds` (default 600) without activity from the page. An open page keeps it running: it reports in every 30 seconds, so a `--timeout-seconds` below about a minute can stop the server while the page is open. If it does stop, the page says so; run `mureo configure` again and the open page reconnects by itself when the server comes back on the same address (it asks you to reload if mureo was updated in between). A server on a different port (`--port 0`, or the fallback when the fixed port is taken) opens a new page instead. To keep it running across reboots — so the dashboard (including the read-only **Reports** tab) is always reachable — register it as a user-level auto-start service.
 
 ```bash
 # Open the configure UI (or surface the already-running one)
@@ -200,7 +203,8 @@ mureo configure
 mureo open                 # bring an already-running configure UI to the front
 mureo open --url-only      # print the dashboard URL without opening a browser
 mureo configure --no-browser          # start the UI without opening a browser tab
-mureo configure --timeout-seconds 1200  # auto-stop cap (default 600; ignored under --serve)
+mureo configure --timeout-seconds 1200  # auto-stop after this long without activity (default 600; ignored under --serve;
+                                        # an open page reports in every 30 s, so keep it above about a minute)
 
 # Run headless as a long-lived daemon (no browser, no idle timeout).
 # This is what the service backend invokes; you rarely run it by hand.
@@ -219,7 +223,7 @@ Notes:
 - **Windows**: `mureo service install` registers an on-logon Scheduled Task limited to your own user account, so a normal (non-elevated) shell is enough, and the task runs at logon with your normal rights. The task may start on battery, is not stopped when the computer switches to battery, and has no run-time limit. If an earlier version was installed from an elevated shell and `mureo service uninstall` or `mureo service install` fails with an access-denied error, run `mureo service uninstall` once from a PowerShell opened via *Run as administrator*, then `mureo service install` from a normal shell.
 - After upgrading mureo, run `mureo service restart` so the running daemon picks up the new code (Task Scheduler and the supervisors do not relaunch a cleanly-exited process automatically on every platform).
 - The service definition records the `PATH` of the shell that ran `mureo service install`, so the daemon finds `pipx`, `npm` and other tools the way your shell does. If you install such a tool later, or `mureo configure` reports that one is not found, run `mureo service install` again: it overwrites the definition and restarts the daemon on macOS and Linux. `mureo service restart` alone keeps the old definition. The recorded `PATH` is a snapshot: entries that disappear later (a removed virtualenv or version-manager shim directory) are not followed, so run `mureo service install` again after such changes.
-- The configure dashboard's **About** tab also has a **Restart configure** button that does the same thing from the browser: a managed service restarts via its supervisor, while an interactive `mureo configure` restarts itself in place. The page waits for the server to come back and reloads automatically.
+- The configure dashboard's **About** tab also has a **Restart configure** button that does the same thing from the browser: a managed service restarts via its supervisor, while an interactive `mureo configure` restarts itself in place. The page waits for the server to come back and reloads once it is back; if it is not back within a minute, the page says the restart could not be confirmed and goes back to watching the server.
 
 ### Configure log
 
@@ -600,7 +604,7 @@ Analyse your ad-account data locally without OAuth or a developer token. The imp
 |---|---|
 | `mureo byod import <file>.xlsx` | Import a Sheet bundle. Aborts if any platform present in the workbook is already imported. |
 | `mureo byod import <file>.xlsx --replace` | Overwrite existing BYOD data for any platform present in the bundle. |
-| `mureo byod status` | Show per-platform mode (BYOD / Live API / not configured); warns about stale entries from older mureo versions. |
+| `mureo byod status` | Show per-platform mode (BYOD / Live API / not configured); warns about stale entries from older mureo versions. Live API and "not configured" reflect only whether the built-in credentials file exists; an account configured through a plugin or a per-workspace credential store is not reflected. |
 | `mureo byod remove --google-ads` / `--meta-ads` | Remove BYOD data for one platform. |
 | `mureo byod clear` | Wipe `~/.mureo/byod/` (prompts for confirmation). |
 | `mureo byod clear --yes` | Skip the confirmation prompt. |

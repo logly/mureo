@@ -908,3 +908,325 @@ class TestHostedProviderConnectivity:
         )
         with w, r:
             assert is_hosted_provider_connected(self._spec()) is True
+
+
+_TIKTOK_URL = "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer"
+_MISSING = object()
+
+
+def _codex_entry(
+    *,
+    url: str = _TIKTOK_URL,
+    enabled: bool = True,
+    auth_status: Any = "o_auth",
+) -> dict[str, Any]:
+    """One element of ``codex mcp list --json`` (codex-cli 0.160.0 shape)."""
+    entry: dict[str, Any] = {
+        "name": "tiktok-ads",
+        "enabled": enabled,
+        "disabled_reason": None,
+        "transport": {"type": "streamable_http", "url": url},
+        "startup_timeout_sec": None,
+        "tool_timeout_sec": None,
+    }
+    if auth_status is not _MISSING:
+        entry["auth_status"] = auth_status
+    return entry
+
+
+@pytest.mark.unit
+class TestHostedProviderConnectivityCodex:
+    """On Codex the hosted connector lives in Codex's own MCP registry, so
+    connectivity is read from ``codex mcp list --json`` (``auth_status``)
+    instead of ``claude mcp list``. The tri-state contract is unchanged."""
+
+    def _spec(self) -> Any:
+        return _make_spec(
+            spec_id="tiktok-ads-official",
+            mcp_server_config={"type": "http", "url": _TIKTOK_URL},
+        )
+
+    def _run(
+        self,
+        stdout: str,
+        rc: int = 0,
+        calls: list[list[str]] | None = None,
+    ) -> Any:
+        from types import SimpleNamespace
+
+        def fake_run(argv: list[str], **_: object) -> SimpleNamespace:
+            if calls is not None:
+                calls.append(list(argv))
+            return SimpleNamespace(returncode=rc, stdout=stdout, stderr="")
+
+        return fake_run
+
+    def _connectivity(
+        self,
+        stdout: str,
+        rc: int = 0,
+        calls: list[list[str]] | None = None,
+        spec: Any = None,
+    ) -> str:
+        from mureo.providers.config_writer import hosted_provider_connectivity
+
+        with (
+            patch(
+                "mureo.providers.config_writer.shutil.which",
+                side_effect=lambda name: f"/usr/bin/{name}",
+            ),
+            patch(
+                "mureo.providers.config_writer.subprocess.run",
+                side_effect=self._run(stdout, rc, calls),
+            ),
+        ):
+            return hosted_provider_connectivity(spec or self._spec(), host="codex")
+
+    def test_connected_when_oauth(self) -> None:
+        listing = json.dumps([_codex_entry(auth_status="o_auth")])
+        assert self._connectivity(listing) == "connected"
+
+    def test_connected_when_bearer_token(self) -> None:
+        listing = json.dumps([_codex_entry(auth_status="bearer_token")])
+        assert self._connectivity(listing) == "connected"
+
+    def test_not_connected_when_not_logged_in(self) -> None:
+        listing = json.dumps([_codex_entry(auth_status="not_logged_in")])
+        assert self._connectivity(listing) == "not_connected"
+
+    @pytest.mark.parametrize(
+        "status",
+        ["unknown", "unsupported", None, 7, {"kind": "o_auth"}, ["o_auth"]],
+        ids=["unknown", "unsupported", "null", "int", "dict", "list"],
+    )
+    def test_unknown_for_other_auth_status(self, status: Any) -> None:
+        listing = json.dumps([_codex_entry(auth_status=status)])
+        assert self._connectivity(listing) == "unknown"
+
+    def test_unknown_when_auth_status_missing(self) -> None:
+        listing = json.dumps([_codex_entry(auth_status=_MISSING)])
+        assert self._connectivity(listing) == "unknown"
+
+    def test_not_connected_when_disabled(self) -> None:
+        listing = json.dumps([_codex_entry(enabled=False, auth_status="o_auth")])
+        assert self._connectivity(listing) == "not_connected"
+
+    def test_not_connected_when_url_absent(self) -> None:
+        listing = json.dumps(
+            [_codex_entry(url="https://example.com/other-mcp", auth_status="o_auth")]
+        )
+        assert self._connectivity(listing) == "not_connected"
+
+    def test_not_connected_when_list_empty(self) -> None:
+        assert self._connectivity("[]") == "not_connected"
+
+    def test_url_match_is_exact_not_substring(self) -> None:
+        listing = json.dumps([_codex_entry(url=_TIKTOK_URL + "-v2")])
+        assert self._connectivity(listing) == "not_connected"
+
+    def test_malformed_entries_are_skipped(self) -> None:
+        listing = json.dumps(
+            [
+                "not-an-object",
+                {"name": "x"},
+                {"name": "y", "transport": "stdio"},
+                {"name": "z", "transport": {"type": "stdio"}},
+                _codex_entry(auth_status="o_auth"),
+            ]
+        )
+        assert self._connectivity(listing) == "connected"
+
+    def test_not_connected_when_spec_has_no_url(self) -> None:
+        calls: list[list[str]] = []
+        listing = json.dumps([_codex_entry()])
+        result = self._connectivity(listing, calls=calls, spec=_make_spec())
+        assert result == "not_connected"
+        assert calls == []
+
+    def test_unknown_when_codex_cli_absent(self) -> None:
+        from mureo.providers.config_writer import hosted_provider_connectivity
+
+        with patch("mureo.providers.config_writer.shutil.which", return_value=None):
+            result = hosted_provider_connectivity(self._spec(), host="codex")
+        assert result == "unknown"
+
+    def test_unknown_on_nonzero_returncode(self) -> None:
+        assert self._connectivity("[]", rc=1) == "unknown"
+
+    def test_unknown_when_stdout_not_json(self) -> None:
+        assert self._connectivity("Added global MCP server") == "unknown"
+
+    def test_unknown_when_json_not_a_list(self) -> None:
+        assert self._connectivity(json.dumps({"servers": []})) == "unknown"
+
+    def test_unknown_when_stdout_is_none(self) -> None:
+        assert self._connectivity(None) == "unknown"  # type: ignore[arg-type]
+
+    def test_unknown_when_json_nests_too_deep_to_parse(self) -> None:
+        depth = 200_000  # far past the interpreter's recursion limit
+        assert self._connectivity("[" * depth + "]" * depth) == "unknown"
+
+    @pytest.mark.parametrize(
+        ("first", "second", "expected"),
+        [
+            ({"auth_status": "not_logged_in"}, {"auth_status": "o_auth"}, "connected"),
+            (
+                {"enabled": False, "auth_status": "o_auth"},
+                {"auth_status": "bearer_token"},
+                "connected",
+            ),
+            (
+                {"enabled": False, "auth_status": "o_auth"},
+                {"auth_status": "not_logged_in"},
+                "not_connected",
+            ),
+            ({"auth_status": "not_logged_in"}, {"auth_status": "unknown"}, "unknown"),
+            ({"auth_status": "unsupported"}, {"auth_status": "o_auth"}, "connected"),
+        ],
+        ids=[
+            "not-logged-in-then-signed-in",
+            "disabled-then-signed-in",
+            "disabled-and-not-logged-in",
+            "not-logged-in-and-unreadable",
+            "unreadable-then-signed-in",
+        ],
+    )
+    def test_several_entries_for_the_endpoint_are_all_weighed(
+        self, first: dict[str, Any], second: dict[str, Any], expected: str
+    ) -> None:
+        listing = json.dumps([_codex_entry(**first), _codex_entry(**second)])
+        assert self._connectivity(listing) == expected
+
+    def test_codex_listing_is_decoded_as_utf8_with_replacement(self) -> None:
+        from types import SimpleNamespace
+
+        from mureo.providers.config_writer import hosted_provider_connectivity
+
+        seen: list[dict[str, object]] = []
+
+        def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+            seen.append(kwargs)
+            return SimpleNamespace(returncode=0, stdout="[]", stderr="")
+
+        with (
+            patch(
+                "mureo.providers.config_writer.shutil.which",
+                return_value="/usr/bin/codex",
+            ),
+            patch(
+                "mureo.providers.config_writer.subprocess.run",
+                side_effect=fake_run,
+            ),
+        ):
+            hosted_provider_connectivity(self._spec(), host="codex")
+        assert len(seen) == 1
+        assert seen[0].get("encoding") == "utf-8"
+        assert seen[0].get("errors") == "replace"
+        assert "text" not in seen[0]
+
+    @pytest.mark.parametrize("exc_name", ["timeout", "oserror"])
+    def test_unknown_on_timeout_or_oserror(self, exc_name: str) -> None:
+        import subprocess
+
+        from mureo.providers.config_writer import hosted_provider_connectivity
+
+        def fake_run(argv: list[str], **_: object) -> Any:
+            if exc_name == "timeout":
+                raise subprocess.TimeoutExpired(cmd=argv, timeout=15)
+            raise OSError("exec failed")
+
+        with (
+            patch(
+                "mureo.providers.config_writer.shutil.which",
+                return_value="/usr/bin/codex",
+            ),
+            patch(
+                "mureo.providers.config_writer.subprocess.run",
+                side_effect=fake_run,
+            ),
+        ):
+            result = hosted_provider_connectivity(self._spec(), host="codex")
+        assert result == "unknown"
+
+    def test_codex_host_runs_codex_list_json_with_timeout(self) -> None:
+        from types import SimpleNamespace
+
+        from mureo.providers.config_writer import hosted_provider_connectivity
+
+        seen: list[tuple[list[str], object]] = []
+
+        def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+            seen.append((list(argv), kwargs.get("timeout")))
+            return SimpleNamespace(
+                returncode=0, stdout=json.dumps([_codex_entry()]), stderr=""
+            )
+
+        with (
+            patch(
+                "mureo.providers.config_writer.shutil.which",
+                side_effect=lambda name: f"/usr/bin/{name}",
+            ),
+            patch(
+                "mureo.providers.config_writer.subprocess.run",
+                side_effect=fake_run,
+            ),
+        ):
+            hosted_provider_connectivity(self._spec(), host="codex")
+        assert seen == [(["/usr/bin/codex", "mcp", "list", "--json"], 15)]
+
+    def test_codex_host_never_invokes_claude_cli(self) -> None:
+        calls: list[list[str]] = []
+        self._connectivity(json.dumps([_codex_entry()]), calls=calls)
+        assert calls
+        assert all(argv[0] != "/usr/bin/claude" for argv in calls)
+
+    @pytest.mark.parametrize("host", [None, "claude-code", "claude-desktop"])
+    def test_other_hosts_never_invoke_codex_cli(self, host: str | None) -> None:
+        from types import SimpleNamespace
+
+        from mureo.providers.config_writer import hosted_provider_connectivity
+
+        calls: list[list[str]] = []
+
+        def fake_run(argv: list[str], **_: object) -> SimpleNamespace:
+            calls.append(list(argv))
+            return SimpleNamespace(
+                returncode=0,
+                stdout=f"tiktok-ads-official: {_TIKTOK_URL} (HTTP) - ✓ Connected\n",
+                stderr="",
+            )
+
+        with (
+            patch(
+                "mureo.providers.config_writer.shutil.which",
+                side_effect=lambda name: f"/usr/bin/{name}",
+            ),
+            patch(
+                "mureo.providers.config_writer.subprocess.run",
+                side_effect=fake_run,
+            ),
+        ):
+            if host is None:
+                result = hosted_provider_connectivity(self._spec())
+            else:
+                result = hosted_provider_connectivity(self._spec(), host=host)
+        assert result == "connected"
+        assert calls == [["/usr/bin/claude", "mcp", "list"]]
+
+    def test_is_hosted_provider_connected_passes_host_through(self) -> None:
+        from mureo.providers.config_writer import is_hosted_provider_connected
+
+        listing = json.dumps([_codex_entry(auth_status="o_auth")])
+        with (
+            patch(
+                "mureo.providers.config_writer.shutil.which",
+                side_effect=lambda name: f"/usr/bin/{name}",
+            ),
+            patch(
+                "mureo.providers.config_writer.subprocess.run",
+                side_effect=self._run(listing),
+            ),
+        ):
+            assert is_hosted_provider_connected(self._spec(), host="codex") is True
+            # The same JSON is not a `claude mcp list` connected line.
+            assert is_hosted_provider_connected(self._spec()) is False

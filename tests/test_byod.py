@@ -545,6 +545,62 @@ def test_cli_byod_status_no_data(fake_home):
     assert "byod" in res.output.lower()
 
 
+def test_cli_byod_status_no_data_states_the_builtin_file_scope(fake_home):
+    """With nothing imported and no built-in credentials file, the line must
+    not read as "this platform is not connected": a plugin-served or
+    per-workspace account is invisible to this command."""
+    from mureo.cli._credential_scope import BYOD_STATUS_SCOPE
+    from mureo.cli.main import app
+
+    res = CliRunner().invoke(app, ["byod", "status"])
+    assert res.exit_code == 0, res.output
+    assert "no built-in credentials file" in res.output
+    assert "`mureo byod import <bundle.xlsx>` or `mureo auth setup`" in res.output
+    assert BYOD_STATUS_SCOPE in res.output
+
+
+def test_cli_byod_status_unconfigured_platform_states_the_scope_once(
+    google_ads_xlsx, fake_home
+):
+    from mureo.cli._credential_scope import BYOD_STATUS_SCOPE
+    from mureo.cli.main import app
+
+    runner = CliRunner()
+    assert runner.invoke(app, ["byod", "import", str(google_ads_xlsx)]).exit_code == 0
+    res = runner.invoke(app, ["byod", "status"])
+    assert res.exit_code == 0, res.output
+    assert "not configured (no BYOD data, no built-in credentials file)" in res.output
+    assert res.output.count(BYOD_STATUS_SCOPE) == 1
+
+
+def test_cli_byod_status_scope_line_is_ascii():
+    from mureo.cli._credential_scope import BYOD_STATUS_SCOPE
+
+    assert BYOD_STATUS_SCOPE.isascii()
+
+
+@pytest.mark.parametrize("creds_present", [False, True])
+@pytest.mark.parametrize("imported", [False, True])
+def test_cli_byod_status_prints_on_a_cp932_console(
+    google_ads_xlsx, fake_home, monkeypatch, imported, creds_present
+):
+    """Every line ``byod status`` can print must encode on a cp932
+    console; a typographic dash there raises UnicodeEncodeError."""
+    from mureo.cli.main import app
+
+    monkeypatch.setattr(
+        "mureo.cli.byod_cmd._credentials_present", lambda: creds_present
+    )
+    if imported:
+        assert (
+            CliRunner().invoke(app, ["byod", "import", str(google_ads_xlsx)]).exit_code
+            == 0
+        )
+    res = CliRunner(charset="cp932").invoke(app, ["byod", "status"])
+    assert res.exit_code == 0, repr(res.exception)
+    assert res.output.isascii()
+
+
 def test_cli_byod_import_xlsx_and_status(google_ads_xlsx, fake_home):
     from mureo.cli.main import app
 

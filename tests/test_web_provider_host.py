@@ -1498,7 +1498,7 @@ class TestHostedProviderStatus:
 
         monkeypatch.setattr(
             "mureo.providers.config_writer.is_hosted_provider_connected",
-            lambda spec: True,
+            lambda spec, host="claude-code": True,
         )
         assert setup_actions.hosted_provider_status() == {
             "meta-ads-official": True,
@@ -1510,7 +1510,7 @@ class TestHostedProviderStatus:
 
         monkeypatch.setattr(
             "mureo.providers.config_writer.is_hosted_provider_connected",
-            lambda spec: False,
+            lambda spec, host="claude-code": False,
         )
         assert setup_actions.hosted_provider_status() == {
             "meta-ads-official": False,
@@ -1527,3 +1527,69 @@ class TestHostedProviderStatus:
 
         monkeypatch.setattr("mureo.providers.catalog.get_catalog", _boom)
         assert setup_actions.hosted_provider_status() == {}
+
+    @pytest.mark.parametrize(
+        "host", ["claude-code", "claude-desktop", "codex"], ids=lambda h: h
+    )
+    def test_host_is_passed_to_the_probe(
+        self, monkeypatch: pytest.MonkeyPatch, host: str
+    ) -> None:
+        from mureo.web import setup_actions
+
+        seen: list[tuple[str, str]] = []
+
+        def _probe(spec: Any, host: str = "claude-code") -> bool:
+            seen.append((spec.id, host))
+            return host == "codex" and spec.id == "tiktok-ads-official"
+
+        monkeypatch.setattr(
+            "mureo.providers.config_writer.is_hosted_provider_connected", _probe
+        )
+        result = setup_actions.hosted_provider_status(host)
+        assert sorted(seen) == [
+            ("meta-ads-official", host),
+            ("tiktok-ads-official", host),
+        ]
+        assert result == {
+            "meta-ads-official": False,
+            "tiktok-ads-official": host == "codex",
+        }
+
+    def test_codex_reads_meta_false_when_codex_has_no_meta_entry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """On Codex the probe is ``codex mcp list --json``: Meta is never
+        registered there, so it reads ``False`` while TikTok can be ✓."""
+        import json
+        from types import SimpleNamespace
+
+        from mureo.web import setup_actions
+
+        listing = json.dumps(
+            [
+                {
+                    "name": "tiktok-ads",
+                    "enabled": True,
+                    "transport": {
+                        "type": "streamable_http",
+                        "url": (
+                            "https://business-api.tiktok.com/open_mcp/"
+                            "tt-ads-mcp-layer"
+                        ),
+                    },
+                    "auth_status": "o_auth",
+                }
+            ]
+        )
+        monkeypatch.setattr(
+            "mureo.providers.config_writer.shutil.which",
+            lambda name: f"/usr/bin/{name}",
+        )
+        monkeypatch.setattr(
+            "mureo.providers.config_writer.subprocess.run",
+            lambda argv, **_: SimpleNamespace(returncode=0, stdout=listing, stderr=""),
+        )
+        assert setup_actions.hosted_provider_status("codex") == {
+            "meta-ads-official": False,
+            "tiktok-ads-official": True,
+        }

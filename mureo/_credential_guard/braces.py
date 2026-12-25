@@ -73,11 +73,28 @@ with the rest of the structure the budget did not finish.
 Expansion has a budget so a pathological command cannot explode the hook,
 and **whatever the budget does not resolve is refused**, in both reading
 sets.  Anything still holding an expandable group after the passes denies
-on that ground alone.  The first set spends eight passes and 100,000 bytes
-over all its readings at once, and it deduplicates as it goes, so a group
-whose alternatives repeat costs only its distinct members; the same
-deduplication runs on the first set's readings too, which only ever removes
-repeats and so changes no decision.  The second set has no coarse reading to
+on that ground alone.  Both sets are spent a word at a time, because a brace
+group is part of one word: the strings a command makes are the strings each
+of its words makes, side by side, and enumerating the whole command at once
+multiplied the groups of different words together — nine groups anywhere in
+a command, nine lines of a here-document, ran out although no word held more
+than one.  In the first set each word gets sixteen passes and 100,000 bytes,
+at least what the whole command used to get (eight passes and the same
+bytes), so a word that budget allowed fits this one.  Expansion deduplicates
+as it goes, so a group whose alternatives repeat costs only its distinct
+members.  Beyond the word, each set keeps a total of the work its words have
+done, 4,000,000 in each: every pass a word runs costs the bytes of the
+strings it made and 32 for each of them — the pass that finds nothing left
+to expand, and one that overruns and is undone, included — and every
+occurrence of every word in every reading is counted, a word with no group
+too.  It counts work rather than what a word ends with because a word can
+make thousands of strings in one pass and deduplicate to four in the next, or
+keep its group behind inert spans until a later pass, and a total of what is
+left would let a command of such words run for minutes.  A word is started
+only while the total is unspent and stops at the pass that carries the total
+past it, so no word runs far beyond what was left; it is read as that pass
+left it, and the words after it are left as written.  Whatever still holds a
+group then is refused.  The second set has no coarse reading to
 fall back on — it does not answer the pattern rule, so a wildcard standing
 for a group there would be judged by nothing — so it enumerates, and to
 keep that affordable it is spent a word at a time, over the inner shell's
@@ -90,10 +107,10 @@ exactly as it does for bash, and a space that is quoted, escaped, or inside a
 command substitution, a backtick, or a parameter expansion stays in the word
 and leaves the group able to expand.  Each
 word gets sixteen passes, at most 1,024 distinct strings in
-a pass and 1,000,000 bytes; the words that hold a group share a total of
-4,096 strings, over every reading of the command, and a word that holds none
-is not counted against it.  The word that carries the total past 4,096 still
-expands, so the ceiling is 5,120.  A comma list is enumerated whole up to
+a pass and 1,000,000 bytes; besides the work total, the words that hold a
+group share a total of 4,096 strings, over every reading of the command, and
+a word that holds none is not counted against it.  The word that carries that
+total past 4,096 still expands, so the ceiling is 5,120.  A comma list is enumerated whole up to
 1,024 distinct members, a one-character range between two letters as the
 thirty-two characters its endpoints could cover in any case-spelling, an
 integer sequence as one of its endpoints (no name the rules read there holds
@@ -113,14 +130,22 @@ budget that shrugs is a bypass with a length requirement.  The general
 form of the rule is: when the guard cannot compute what the shell would
 produce, it denies.
 
-What that refuses in practice, in the first set, is a command with more
-than eight brace groups, or one whose expansion exceeds the byte budget.
+What that refuses in practice, in the first set, is a single word holding
+more than sixteen brace groups or making more than 100,000 bytes, or a word
+that needs expanding reached after the words before it have done more than
+4,000,000 of work between them — about thirty words of 64 strings of a
+thousand bytes; groups in different words do not multiply, so their number
+alone refuses nothing.  A ``{...}`` spread over a separator is not a group
+and lies in no single word, so the refusal for contents that did not resolve
+is decided on each whole reading instead, with every word's strings put back
+in its place; see ``nu`` below.
 In a string a program re-reads, the second set also refuses a group it
 cannot enumerate, and — because it enumerates a word at a time — a single
 word holding more than ten two-way groups, or more than 1,024 distinct
 strings' worth of alternatives (three letter ranges, whose thirty-two
-members each make 32,768, are past it), or a command whose group-bearing
-words make more than 5,120 strings between them.  A space the inner shell
+members each make 32,768, are past it), or a word that needs expanding after
+the group-bearing words have made more than 4,096 strings between them, or
+after the words have done more than 4,000,000 of work.  A space the inner shell
 acts on puts the groups in different words, or dissolves a group that holds
 one, and costs almost nothing — which is why formatted JSON, with a space
 after each comma, is allowed whatever its length.  The shape that is left is
@@ -173,12 +198,11 @@ from __future__ import annotations
 # Either means the structure around the group was not resolved, and
 # resolving nothing is how this guard answers that.
 _BRACE_HELPERS = (
-    "ga='[{][^{}' + sn + ']*[}]'; gu='[{][^{}]*[}]'; "
-    "fe=lambda s: next((w for w in re.finditer(ga, s)"
-    " if ',' in w.group() or '..' in w.group()), None); "
-    "nr=lambda s: [w for w in re.findall(gu, s)"
-    " if (',' in w or '..' in w)"
-    " and (so in w or (sw in w and '*/' in w))]; "
+    "ga='[{][^{}'+sn+']*[}]';gu='[{][^{}]*[}]';"
+    "gi='[{]((?:[.]?[^{},.'+sn+'])*[.]?)[}]';"
+    "fe=lambda s:next((w for w in re.finditer(ga,s)if ','in w.group()or '..'in"
+    " w.group()),None);nr=lambda s:[w for w in re.findall(gu,s)if(','in w or '..'in"
+    " w)and(so in w or(sw in w and '*/'in w))];"
     # A sequence bash recognises has endpoints that are integers or single
     # *letters*, and neither can be a dot: an integer never contains one,
     # and a letter range lies within ASCII 65..122, well clear of 46. So a
@@ -193,13 +217,12 @@ _BRACE_HELPERS = (
     # not a sequence at all and stays as written), so the cost is an
     # over-block on text nobody types and the benefit is not having to be
     # right about a syntax this does not parse.
-    "sq=lambda v: (lambda e: ['*'] if len(e)==2 and"
-    " ((e[0].lstrip(chr(45)).isdigit() and e[1].lstrip(chr(45)).isdigit())"
-    " or (len(e[0])==1 and len(e[1])==1 and not"
-    " (min(ord(e[0]),ord(e[1]))<=46<=max(ord(e[0]),ord(e[1])))))"
-    " else ['*','.*'])(v.split('..')); "
-    "al=lambda g: (lambda v: v if ',' in g and len(v)<=64"
-    " else sq(g[1:-1]))(g[1:-1].split(',')); "
+    "sq=lambda v:(lambda e:['*']if len(e)==2 and((e[0].lstrip(chr(45)).isdigit()and"
+    " e[1].lstrip(chr(45)).isdigit())or(len(e[0])==1 and len(e[1])==1 and"
+    " not(min(ord(e[0]),ord(e[1]))<=46<=max(ord(e[0]),ord(e[1])))))else['*',"
+    "'.*'])(v.split('..'));"
+    "al=lambda g:(lambda v:v if ','in g and len(v)<=64 else"
+    " sq(g[1:-1]))(g[1:-1].split(','));"
     # `aq` is the second reading set's `al`, and it has no coarse reading to
     # fall back on: that set does not answer rule 2, so a `*` there would be
     # judged by nothing.  It enumerates what it can and leaves the rest of the
@@ -221,13 +244,13 @@ _BRACE_HELPERS = (
     # ASCII puts between the cases, `_` among them, so thirty-two candidates for
     # any letter range, which only ever adds to what bash makes.  An endpoint
     # that is not an ASCII letter is left as written and refused.
-    "aq=lambda g:(lambda e:(lambda d:list(d)if len(d)<=1024 else[g])"
-    "(dict.fromkeys(g[1:-1].split(',')))if','in g"
-    " else[e[0]]if len(e)==2 and all(x.lstrip(chr(45)).isdigit()for x in e)"
-    " else(lambda o:list(dict.fromkeys(chr(i).lower()"
-    " for i in range(min(o),max(o)+1)))if all(97<=(c|32)<=122 for c in o)else[g])"
-    "([ord(e[0]),ord(e[0])^32,ord(e[1]),ord(e[1])^32])"
-    "if list(map(len,e))==[1,1]else[g])(g[1:-1].split('..')); "
+    "aq=lambda g:(lambda e:(lambda d:list(d)if len(d)<=1024"
+    " else[g])(dict.fromkeys(g[1:-1].split(',')))if ','in g else[e[0]]if len(e)==2"
+    " and all(x.lstrip(chr(45)).isdigit()for x in e)else(lambda"
+    " o:list(dict.fromkeys(chr(i).lower()for i in range(min(o),max(o)+1)))if"
+    " all(97<=(c|32)<=122 for c in"
+    " o)else[g])([ord(e[0]),ord(e[0])^32,ord(e[1]),ord(e[1])^32])if"
+    " list(map(len,e))==[1,1]else[g])(g[1:-1].split('..'));"
     # `mb` takes the braces of a span that is *literal* to bash — one holding
     # neither a comma nor a `..`, and no separator the shell may act on — and
     # writes them as their own placeholders.  That is what lets a group be
@@ -247,24 +270,29 @@ _BRACE_HELPERS = (
     # all, so reading it as part of one would answer a different question than
     # the shell's.  The placeholders are undone before any rule runs, so the
     # candidate strings are the strings the shell produces, brace for brace.
-    "mb=lambda s: re.sub(gu, lambda w: (lambda u: w.group()"
-    " if (',' in u or '..' in u or sw in u or so in u) else bo+u+bc)"
-    "(w.group()[1:-1]), s); "
+    #
+    # `gi` is the inert span itself, so the pattern does the choosing and the
+    # callback runs only for a span that is rewritten: no brace, comma or
+    # separator inside, and no two dots in a row, which is what the optional
+    # dot before every other character and at the end spells.  Matching every
+    # span and deciding in the callback cost a call per group per pass, on
+    # every string, which a word of thousands of groups turned into most of
+    # the hook's time.
+    "mb=lambda s:re.sub(gi,lambda w:bo+w.group(1)+bc,s);"
     # One pass of `mb` takes the innermost inert spans; a span nested inside
     # another needs one pass per level, so it runs to a fixed point. The bound
     # is the expansion budget's own, and a text still changing at the end of it
     # is refused with the rest of the unresolved structure rather than read
     # half-mapped.
-    "mp=lambda s: functools.reduce(lambda q,_: q if q[1]"
-    " else (lambda n: (n, n==q[0]))(mb(q[0])), range(8), (s,False))[0]; "
-    "ex=lambda s,a=al: (lambda t: (lambda w:"
-    " (t[:w.start()]+b+t[w.end():] for b in a(w.group()))"
-    " if w else [t])(fe(t)))(mp(s)); "
+    "mp=lambda s:functools.reduce(lambda q,_:q if q[1]else(lambda"
+    " n:(n,n==q[0]))(mb(q[0])),range(8),(s,False))[0];"
+    "ex=lambda s,a:(lambda t:(lambda w:(t[:w.start()]+b+t[w.end():]for b in"
+    " a(w.group()))if w else[t])(fe(t)))(mp(s));"
 )
 
-# Eight passes expand eight groups, innermost first, so nesting resolves as
-# the outer group becomes innermost, and a cap stops a pathological command
-# from exploding the hook.
+# A pass expands one group of each string, innermost first, so nesting
+# resolves as the outer group becomes innermost; sixteen passes are given to
+# each word, and a cap stops a pathological command from exploding the hook.
 #
 # Whatever is left when the budget runs out is *refused*, not approximated:
 # `un` collects the candidates that still hold an expandable group, and a
@@ -278,17 +306,67 @@ _BRACE_HELPERS = (
 # budget that shrugs is a bypass with a length requirement.
 #
 # The rule is general: when the guard cannot compute what the shell would
-# produce, it denies. In the first set what is left is a command with more
-# than eight brace groups, or one whose expansion exceeds the byte budget. In
-# the second set a `find . -exec {} \\;` has neither a comma nor a `..`, so
-# bash leaves it literal and so does `fe`; what is left there is a run of
-# comma-bearing groups packed into one word with no space anywhere between
-# them to split it — more than ten two-way ones, or alternatives past the
-# per-word or the total candidate cap.
+# produce, it denies. In the first set what is left is a word with more than
+# sixteen brace groups or more than 100,000 bytes of strings, or a word that
+# needs expanding reached once the work total is spent. In the second set a
+# `find . -exec {} \\;` has neither a comma nor a `..`, so bash leaves it
+# literal and so does `fe`; what is left there is a run of comma-bearing
+# groups packed into one word with no space anywhere between them to split
+# it — more than ten two-way ones, or alternatives past the per-word cap —
+# or a word reached once one of its two totals is spent.
 #
-# The first set spends one allowance over *all* its readings, the expansion
-# bodies included: a command does not get a fresh one for every `$(...)` it
-# writes.  The second set answers rules 1 and 4, which read a name written
+# Each set spends one total over *all* its readings, the expansion bodies
+# included: a command does not get a fresh one for every `$(...)` it writes,
+# and the words are taken from every reading at once.
+#
+# The first set splits each reading on the separator placeholders and expands
+# the words one at a time.  That is exact, not an approximation of the whole
+# string's expansion: `ga` cannot match across a placeholder, so every group
+# lies inside one word, and `mb` maps only spans holding none, so the strings
+# a word makes are the whole string's candidates cut down to that word — the
+# same strings, without the product of the other words' groups.  Nor does a
+# rule lose anything by reading a word instead of the string it sat in.  Each
+# looks for a run of characters no placeholder is part of — rule 1's `.mureo`,
+# rule 2's component, rule 3's metacharacter and name, rule 4's filename —
+# and the character before or after that run is either inside the word, and
+# the same in both, or a placeholder, which each rule's boundary class admits
+# (none of them names a control character) just as it admits the start of a
+# string or the space rule 4 appends.  `uf` is the same: `fe` and `mb` see no
+# group and no inert span across a placeholder.
+#
+# A word gets sixteen passes and 100,000 bytes, which is at least what any
+# word had before, when the whole command got eight passes and 100,000 bytes:
+# every whole-command string held one string of each word, so a command whose
+# product fitted the old budget has words that each fit this one at every
+# pass.  There is no cap on how many strings a word makes, because the old
+# budget had none.
+#
+# Past the word, each set keeps a total of the work done, and the time
+# expansion takes is bounded through it: what a pass does beyond the bytes and
+# strings it is charged for is a bounded multiple of them — `mp` scans a
+# string at most eight times, its callback runs once per span it rewrites and
+# never per group, and a group's alternatives, at most sixty-four in this set
+# and 1,024 in the other, are generated before the repeated ones are dropped.
+# `xp` returns the work with the strings: each
+# pass it runs costs the bytes of the list it made and 32 for every string in
+# it, the pass that finds nothing changed and the pass that overruns and is
+# undone included, because both did their work.  A total of what a word ends
+# with would charge almost nothing for a word that makes thousands of strings
+# in one pass and deduplicates to four in the next, or keeps its group behind
+# inert spans until a later pass, however long it ran.  For the same reason
+# every occurrence of every word is counted, in every reading, whether it
+# holds a group or not, and a repeated word is expanded each time rather than
+# looked up.  The 32 stands for what a string costs beyond its bytes, so a
+# word of many short strings is not cheap.  Each set's total is 4,000,000.  A
+# word is started only while the total is unspent, and `xp` is handed what is
+# left of it (`w`) and stops at the pass that carries its own work past that,
+# so the word that crosses the total cannot go on for all its passes at its
+# own cap.  It is read as that pass left it — complete if nothing was left to
+# expand, still holding a group otherwise — and the words after it are left as
+# written; `uf` refuses whichever of these still needs expanding and lets
+# through a word that is its own only string.
+#
+# The second set answers rules 1 and 4, which read a name written
 # out, not rule 2, so it cannot fall back on a coarse reading of a group the
 # way the first set does — it enumerates or it refuses.  Enumerating a whole
 # string at once multiplied the groups of every word together, which refused
@@ -301,8 +379,9 @@ _BRACE_HELPERS = (
 # stays in the word — and `xq` splits each reading on the separators and
 # expands the words one at a time: `ga` never spans a separator, so the
 # strings a word makes are the same either way, only without the cross-word
-# product.  A word that holds no group expands to itself and is not counted:
-# it is one candidate, bounded already, and counting it would let a long run
+# product.  A word that holds no group expands to itself and is not counted
+# against the string total (the work total counts it like any other): it is
+# one candidate, bounded already, and counting it would let a long run
 # of plain words (a here-document body) spend the total before a real group
 # is reached.  A word that holds one (`g`) is given sixteen passes, at most
 # 1,024 distinct strings in a pass (counted as they are generated, with
@@ -310,7 +389,8 @@ _BRACE_HELPERS = (
 # list is built), and 1,000,000 bytes; the group-bearing words of a command
 # share a total of 4,096 strings, over every reading, past which the rest are
 # left unresolved — though the word that carries the total past it still
-# expands, so the ceiling is 5,120.  A word that overruns any of these is left
+# expands, so the ceiling is 5,120; the work total is spent alongside it.  A
+# word that overruns any of these is left
 # holding a group, which `fe` finds and `uf` refuses — the first set's rule,
 # now reached a word at a time.
 #
@@ -328,17 +408,37 @@ _BRACE_HELPERS = (
 # expansion rather than before it, because expanding an inner group is what
 # brings an outer one into view.
 #
+# It is the one question a word cannot answer: such a span holds a separator,
+# so it lies across words, and split into them it would match nothing — the
+# refusal would quietly lapse.  So `nr` reads each whole reading with every
+# word put back as the strings it expanded to, laid side by side and joined by
+# `ho`.  They are laid side by side piece by piece between the word's
+# unmatched braces, which are the same braces, in the same order, in every
+# string a word makes: each step of the expansion removes one brace pair with
+# no brace between and adds none, so what survives is the word's braces that
+# never pair up, whichever alternatives were chosen.  A span can hold only the
+# piece after a word's last brace, the piece before its first, and whole words
+# between, so each holds the piece of every string a word made, in full.
+# What `nr` asks of a span — a comma or `..`, and a separator, or a space with
+# an expansion — is about characters and pairs `ho` is no part of, so anything
+# a whole-command candidate showed the side-by-side reading shows too.  It can
+# show more only where two strings of the same word each bring half of the
+# answer, which is refused on the safe side.
+#
 # All three are decided on the mapped text, which is the text the structural
 # questions were answered on. `rl` then puts the literal braces back, so every
 # rule sees the strings the shell would produce and a span the mapping treated
 # as literal reads exactly as it was written.
 _EXPAND = (
-    "xp=lambda r,a=al,p=8,m=100000,k=None: functools.reduce(lambda q,_: q if q[1]"
-    " else (lambda n: (q[0],True) if sum(map(len,n))>m or k and len(n)>k"
-    " else (n, n==q[0]))((lambda d: list(itertools.islice("
-    "(y for x in q[0] for y in ex(x,a) if not(y in d or d.setdefault(y,0))),"
-    " k and k+1)))(dict())), range(p), (r,False))[0]; "
-    "rl=lambda r: [x.replace(bo,'{').replace(bc,'}') for x in r]; "
+    # `xp` returns the strings and the work it did: per pass, the bytes of the
+    # list that pass made and 32 for each string in it.
+    "xp=lambda r,a,m,k,w:functools.reduce(lambda q,_:q if q[1]or q[2]>w"
+    " else(lambda"
+    " n:(lambda b:(q[0],True,q[2]+b)if b>m+32*len(n)or k and len(n)>k else(n,n==q[0],"
+    "q[2]+b))(sum(map(len,n))+32*len(n)))((lambda"
+    " d:list(itertools.islice((y for x in q[0]for y in ex(x,a)if not(y in d or"
+    " d.setdefault(y,0))),k and k+1)))(dict())),range(16),(r,False,0))[::2];"
+    "rl=lambda r:[x.replace(bo,'{').replace(bc,'}')for x in r];"
     # `iq` is the inner shell's quoting automaton, and `iw` promotes the
     # whitespace that automaton would act on to the separator placeholder. A
     # second reading is a string handed to a program that re-reads it with a
@@ -362,31 +462,46 @@ _EXPAND = (
     # left live in the
     # second reading (see `nz`) so the toggle can see them; dollar forms keep
     # their `*/` sigil and are found by the paren or brace that follows it.
-    "iq=lambda a,c: ((0,2)[a[0]-3],)+a[1:] if a[0]>2"
-    " else ((0 if c==q1 else 1),)+a[1:] if a[0]==1"
-    " else ((4 if c==bs else 0 if c==q2 else 2),)+a[1:] if a[0]==2"
-    " else (3,)+a[1:] if c==bs else (1,)+a[1:] if c==q1"
-    " else (2,)+a[1:] if c==q2 else (0,a[1]+1)+a[2:] if c==op[3]"
-    " else (0,max(a[1]-1,0))+a[2:] if c==op[4]"
-    " else a[:2]+(1-a[2],a[3]) if c==tk else a[:3]+(a[3]+1,) if c==mt[4]"
-    " else a[:3]+(max(a[3]-1,0),) if c==mt[5] else (0,)+a[1:]; "
-    "iw=lambda r: ''.join(sw if a[0]==0 and not(a[1]or a[2]) and a[3]<2"
-    " and c in ws else c"
-    " for c,a in zip(r, itertools.accumulate(r, iq, initial=(0,0,0,0)))); "
+    "iq=lambda a,c:((0,2)[a[0]-3],)+a[1:]if a[0]>2 else((0 if c==q1 else"
+    " 1),)+a[1:]if a[0]==1 else((4 if c==bs else 0 if c==q2 else 2),)+a[1:]if"
+    " a[0]==2 else(3,)+a[1:]if c==bs else(1,)+a[1:]if c==q1 else(2,)+a[1:]if c==q2"
+    " else(0,a[1]+1)+a[2:]if c==op[3]else(0,max(a[1]-1,0))+a[2:]if c==op[4]else"
+    " a[:2]+(1-a[2],a[3])if c==tk else a[:3]+(a[3]+1,)if c==mt[4]else"
+    " a[:3]+(max(a[3]-1,0),)if c==mt[5]else(0,)+a[1:];"
+    "iw=lambda r:''.join(sw if a[0]==0 and not(a[1]or a[2])and a[3]<2 and c in ws"
+    " else c for c,a in zip(r,itertools.accumulate(r,iq,initial=(0,0,0,0))));"
     # `not ... ==` rather than the inequality operator: the payload may not
     # contain `!`, which a shell with history expansion would rewrite.
     #
-    # A word that holds no expandable group expands to itself and is not
-    # counted against the total: it is one candidate, bounded already by the
-    # byte and word limits, and counting it would let a long run of plain words
-    # (a here-document body) exhaust the total before any real group is reached.
-    # Only a word that holds a group (``g``) is gated on the total and added to
-    # it, so the total measures the enumeration work, not the word count.
-    "rs=xp(rd); xq=functools.reduce(lambda q,s: (lambda g: (lambda n:"
-    " (q[0]+n, q[1]+len(n)*g))(xp([s],aq,16,1000000,1024)"
-    " if not g or q[1]<=4096 else [s]))(1 if fe(mp(s)) else 0),"
-    " [s for r in rq for s in re.split('['+sn+']+', iw(r))], ([],0))[0]; "
-    "uf=lambda r:[x for x in r if fe(x) or not mb(x)==x]; un=uf(rs); "
-    "nu=[x for x in rs if nr(x)]; "
-    "ls=rl(rs); lq=rl(xq); "
+    # `wz` expands words one at a time for either set and pairs each word with
+    # the strings it made: `a` is the set's alternatives, `m` and `k` the
+    # word's byte and string caps, `t` the string total and `u` the work
+    # total.  A word that holds no expandable group is not counted against the
+    # string total: it is one candidate, bounded already by the byte and word
+    # limits, and counting it would let a long run of plain words (a
+    # here-document body) exhaust that total before any real group is reached.
+    # Only a word that holds a group (``g``) is gated on the string total and
+    # added to it.  Every word is gated on the work total and adds the work
+    # `xp` did for it; a word past either is kept as written, at no work.
+    # The running totals are carried from word to word and each step yields
+    # its own pair, so the cost stays linear in the number of words: a
+    # command can hold tens of thousands of them, and growing one list by
+    # concatenation would copy it once per word.
+    "wz=lambda v,a,m,k,t,u:[q[0]for q in itertools.accumulate(v,lambda"
+    " q,s:(lambda g:(lambda n:((s,n[0]),q[1]+len(n[0])*g,q[2]+n[1]))(xp([s],a,"
+    "m,k,u-q[2])if(not g or q[1]<=t)and q[2]<=u"
+    " else([s],0)))(bool(fe(mp(s)))),initial=(0,0,0))][1:];"
+    # The first set: every word of every reading, the strings of each kept in
+    # `wx` for `nu`.  Its string total is the work total, which never binds:
+    # a word's strings each cost 32 of the work its last pass did.
+    "wp=wz(re.split('['+sn+']+',sw.join(rd)),al,1e5,None,4e6,4e6);wx=dict(wp);"
+    "rs=[x for s,n in wp for x in n];"
+    # The second set: every word of every reading.
+    "xq=[x for s,n in wz([s for r in rq for s in"
+    " re.split('['+sn+']+',iw(r))],aq,1e6,1024,4096,4e6)for x in n];"
+    "uf=lambda r:[x for x in r if fe(x)or not mb(x)==x];un=uf(rs);"
+    # Each reading with its words put back side by side, as described above.
+    "nu=[r for r in rd if nr(re.sub('[^'+sn+']+',lambda"
+    " w:''.join(map(ho.join,zip(*[re.split('([{}])',x)for x in"
+    " wx[w.group()]]))),r))];ls=rl(rs);lq=rl(xq);"
 )

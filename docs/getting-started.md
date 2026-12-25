@@ -12,13 +12,13 @@ mureo is installed and started from a **terminal** (your computer's command app 
 - **Windows:** open the Start menu, type `Terminal` (or `PowerShell`), press Enter.
 - **Linux:** open your terminal application.
 
-mureo needs **Python 3.10 or newer**. In the terminal, run:
+mureo needs **Python 3.10 to 3.14**. In the terminal, run:
 
 ```bash
 python3 --version
 ```
 
-If it prints `Python 3.10.x` or higher, you're ready (`pip` ships with Python). If the command is **not found** or the version is **older than 3.10**, install Python from **<https://www.python.org/downloads/>** (the installer includes `pip`), then close and reopen the terminal. If a later step says `pip: command not found`, use `python3 -m pip` in place of `pip`.
+If it prints a version from `Python 3.10.x` to `Python 3.14.x`, you're ready (`pip` ships with Python). If the command is **not found** or the version is **older than 3.10**, install **Python 3.14** from **<https://www.python.org/downloads/>** (the installer includes `pip`), then close and reopen the terminal. The large download button on that page offers the newest Python, which can be newer than mureo supports — pick a 3.14 release from the list below it. If it prints **3.15 or newer**, install Python 3.14 the same way and run the later steps with it (`python3.14 -m pip` in place of `pip`; on Windows, `py -3.14 -m pip`): the Google Ads client library that mureo depends on has no release for Python 3.15 yet, so on 3.15 `pip install mureo` ends in a dependency-resolution error. If a later step says `pip: command not found`, use `python3 -m pip` in place of `pip`.
 
 > **Two ways to set up mureo — pick one.**
 >

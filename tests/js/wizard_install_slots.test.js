@@ -24,6 +24,9 @@ const SA_PATH = "/keys/service-account.json";
 // A postJson answer that fails at the network layer.
 const DOWN = Object.freeze({ down: true });
 
+// What postJson resolves with when the configure server has stopped.
+const UNREACHABLE = Object.freeze({ ok: false, status: 0, body: { error: "server_unreachable" } });
+
 // Templates that carry {detail}, so a test sees which detail was inserted.
 const DETAIL_TEMPLATES = {
   "wizard.providers_install.failed": "failed:{detail}",
@@ -407,6 +410,18 @@ test.describe("the Install button and each install answer", () => {
     assert.equal(GOOGLE_ID in env.state.providerInstalled, false);
   });
 
+  test("a stopped server is named in words, not by its code", async () => {
+    const env = await clickInstall(
+      googleState(),
+      "google_ads",
+      { [INSTALL_URL]: [UNREACHABLE] },
+      DETAIL_TEMPLATES
+    );
+
+    assert.equal(env.statusLine.textContent, "failed:connection.unreachable");
+    assert.equal(env.button.disabled, false);
+  });
+
   test("a pending install disables the button and says it is installing", async () => {
     const pending = deferred();
     const env = await clickInstall(googleState(), "google_ads", {
@@ -450,6 +465,13 @@ test.describe("save and retry on the service-account card", () => {
     const env = await retryWithPath({ [INSTALL_URL]: [DOWN] }, DETAIL_TEMPLATES);
 
     assert.equal(env.cardStatus.textContent, "failed:network_error");
+    assert.equal(env.retry.disabled, false);
+  });
+
+  test("a retried install against a stopped server says it is not running", async () => {
+    const env = await retryWithPath({ [INSTALL_URL]: [UNREACHABLE] }, DETAIL_TEMPLATES);
+
+    assert.equal(env.cardStatus.textContent, "failed:connection.unreachable");
     assert.equal(env.retry.disabled, false);
   });
 
@@ -523,7 +545,6 @@ test.describe("the TikTok hosted card", () => {
   const notes = [
     { host: "claude-code", note: "dashboard.provider_tiktok_oauth_note", row: true },
     { host: "claude-desktop", note: "dashboard.provider_tiktok_desktop_note", row: true },
-    { host: "codex", note: "dashboard.provider_tiktok_codex_note", row: false },
   ];
   for (const c of notes) {
     test("on " + c.host + " shows its own note", () => {
@@ -537,6 +558,43 @@ test.describe("the TikTok hosted card", () => {
       if (row) assert.equal(row.querySelector("code").textContent, TIKTOK_URL);
     });
   }
+
+  test("on codex is the Connect control, with no note or copy row", () => {
+    const { section } = tiktokSlot("codex");
+    const control = section.querySelector("[data-hosted-connect]");
+
+    assert.equal(section.querySelector("h3").textContent, "wizard.provider_banner.tiktok_ads");
+    assert.ok(control);
+    assert.equal(control.getAttribute("data-hosted-connect"), "tiktok-ads-official");
+    const dashboardNotes = section
+      .querySelectorAll("p")
+      .filter((p) => String(p.getAttribute("data-i18n")).startsWith("dashboard."));
+    assert.deepEqual(dashboardNotes, []);
+    assert.equal(section.querySelector(".connector-url-row"), null);
+    assert.equal(installButtonsOf(section).length, 0);
+  });
+
+  test("on codex the Connect control posts the wizard's host and can read connected", async () => {
+    const env = setUp(makeState({ host: "codex", platforms: { tiktok_ads: true } }), {
+      "/api/providers/connect": [
+        { ok: true, status: 200, body: { status: "noop", detail: "already_connected" } },
+      ],
+    });
+    const section = slotFor(env.host, "tiktok_ads");
+
+    section.querySelector("[data-hosted-connect-button]").click();
+    await settle();
+
+    assert.deepEqual(env.calls.posts, [
+      {
+        url: "/api/providers/connect",
+        payload: { provider_id: "tiktok-ads-official", host: "codex" },
+      },
+    ]);
+    const note = section.querySelector("[data-hosted-connect-note]");
+    assert.equal(note.getAttribute("data-i18n"), "connector.tiktok_codex_connected");
+    assert.equal(section.querySelector("[data-hosted-connect-button]"), null);
+  });
 
   test("the copy button writes the URL and reads copied for 1.5 s", async () => {
     const env = tiktokSlot("claude-code");

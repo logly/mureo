@@ -117,19 +117,18 @@
       fStatus.textContent = MUREO.t(
         affirm ? "connector.finalize_affirming" : "connector.finalize_checking"
       );
-      let res;
-      try {
-        res = await MUREO.postJson("/api/providers/confirm", {
-          provider_id: providerId,
-          // Client-authoritative host: the server session can reset
-          // to the claude-code default on a configure restart, which
-          // used to route a Desktop user down the Code path.
-          host: state.host,
-          affirm: Boolean(affirm),
-        });
-      } catch (_e) {
-        finalizeBtn.disabled = false;
-        affirmBtn.disabled = false;
+      const res = await MUREO.postJson("/api/providers/confirm", {
+        provider_id: providerId,
+        // Client-authoritative host: the server session can reset
+        // to the claude-code default on a configure restart, which
+        // used to route a Desktop user down the Code path.
+        host: state.host,
+        affirm: Boolean(affirm),
+      });
+      finalizeBtn.disabled = false;
+      affirmBtn.disabled = false;
+      if (MUREO.postOutcome(res).code === "server_unreachable") {
+        // Nothing was checked, so the affirm button keeps its state.
         const msg = MUREO.t("connector.finalize_failed");
         fStatus.textContent = msg;
         // Inline status stays for accessibility / scroll-anchored
@@ -137,8 +136,6 @@
         MUREO.toast(msg, "error");
         return;
       }
-      finalizeBtn.disabled = false;
-      affirmBtn.disabled = false;
       const st = MUREO.postOutcome(res).ok ? res.body.status : null;
       const key =
         st === "ok"

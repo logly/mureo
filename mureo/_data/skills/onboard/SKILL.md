@@ -2,7 +2,7 @@
 name: onboard
 description: "Initial account setup — create STRATEGY.md and STATE.json from scratch, import platform data, and establish baseline metrics. Use when the user is starting fresh with mureo, has no STRATEGY.md yet, or asks to set up a new account. Also use when the user asks in Japanese (初期セットアップ / STRATEGY.mdを作成して / mureoを使い始めたい / アカウントの立ち上げ)."
 metadata:
-  version: 0.53.0
+  version: 0.56.3
 ---
 
 # Onboard
@@ -22,15 +22,73 @@ Guide me through setting up mureo for a new marketing account.
    **Always run `mureo byod status` first.** If any platform shows
    `BYOD (N rows, ...)`, that platform is in **BYOD mode** — do NOT prompt
    the user to run `mureo auth setup` for it, do NOT call `mureo auth
-   status` to "verify" it (that command reads `credentials.json` directly
+   status` to "verify" it (that command reports the built-in credentials
    and ignores BYOD), and do NOT report it as "未認証" ("not authenticated"). <!-- ja-literal -->
    For BYOD platforms, announce: "Using BYOD CSV data (N rows, <date range>)."
 
-   For the **remaining** platforms (those showing `not configured` or `real
-   API`), then run `mureo auth status` to see which have OAuth credentials.
-   If a platform is `not configured` for BYOD AND has no credentials, offer
-   `mureo auth setup` (interactive — user runs it themselves) **or** offer
-   the BYOD path: "Export a CSV from <platform> and run `mureo byod import
+   Every **other** platform is decided below: one listed as `Live API
+   (credentials present)` or `not configured (no BYOD data, no built-in
+   credentials file)`, and every platform when `mureo byod status` prints
+   only a `No BYOD data installed ...` summary line and no per-platform
+   lines. For these the mureo MCP server — not the CLI — is the authority
+   on whether this workspace has an account. `mureo byod status` checks
+   only whether the built-in credentials file exists, and `mureo auth
+   status` covers only the built-in Google Ads / Meta Ads / Amazon Ads
+   credentials; an account configured through a plugin's own tool family
+   or a per-workspace credential store is not reflected in either, so
+   their "Not authenticated" / "no built-in credentials file" lines are
+   not evidence that a platform is unconnected. Decide per platform, in
+   this order:
+
+   1. **Platform tool families.** If the server's instructions carry a
+      *Platform tool families* block with a line for the platform, the
+      account is configured under the family that line names — use it (see
+      `_mureo-shared` → Namespaced built-in variants). When the line says
+      accounts are configured under **both** the built-in tools and a
+      plugin's tools, onboard each account through the family it is
+      configured under, and never read or change one account through both.
+   2. **One cheap read.** Otherwise call the built-in family's campaigns
+      list (e.g. `google_ads_campaigns_list`, `meta_ads_campaigns_list`)
+      without an id, and branch on the answer:
+      - a JSON list, including `[]` → connected;
+      - `"status": "auth_error"` with `"auth_cause": "no_credentials"` and a
+        `detail` naming another tool family (`... configured under the
+        <prefix>* tools ...`) → use that family for the rest of onboarding;
+      - `"status": "auth_error"` with `"auth_cause": "no_credentials"` and
+        no other family named → continue with 3 before concluding;
+      - `"status": "auth_error"` with any other `auth_cause` (today
+        `token_invalid`: a credential exists and the platform rejected it,
+        typically an expired token) → configured but not usable: tell the
+        user to re-authorize (`mureo configure` / `mureo auth setup`), and
+        report the platform neither as connected nor as unconnected;
+      - an error starting `customer_id is required` or `account_id is
+        required` → credentials exist but no account is selected. For
+        Google Ads follow `_mureo-google-ads` → "No customer_id?
+        (recovery)"; for Meta Ads ask the user which ad account to use (the
+        ad-account picker in `mureo configure` / `mureo auth setup` lists
+        them);
+      - any other error → undetermined: report the error text and claim
+        neither.
+   3. **Another family in the tool list.** When the read answered
+      `no_credentials` naming no other family, or the built-in campaigns
+      tool is not in the tool list at all, look in the live tool list for
+      a namespaced variant of that platform's campaigns list (derived as
+      `_mureo-shared` → Namespaced built-in variants describes) or for the
+      platform's official connector tools (`_mureo-shared` →
+      Hosted-connector platforms), and try one read there. Only when none
+      exists, or it also reports no credentials, is the platform not
+      connected.
+
+   An account roster is not proof either way. Call
+   `google_ads_accounts_list` without `customer_id` (with one, it lists
+   only the accounts the login reaches directly, not those under a manager
+   account); even then, an empty or partial roster can omit an account the
+   other tools reach, so confirm with a campaign read of the same family
+   before concluding.
+
+   When a platform is not connected, offer `mureo configure` (or `mureo
+   auth setup` — interactive, the user runs it themselves) **or** offer the
+   BYOD path: "Export a CSV from <platform> and run `mureo byod import
    <file>` instead."
 
    Never claim a platform is unauthenticated when `mureo byod status` shows
@@ -38,8 +96,8 @@ Guide me through setting up mureo for a new marketing account.
    own for analysis.
 
    Note: When calling MCP tools, you do NOT need to specify customer_id or
-   account_id — they are automatically loaded from credentials.json (real
-   API mode) or routed to the BYOD client (BYOD mode). Just omit them.
+   account_id — the server resolves the account configured for this
+   workspace (or routes to the BYOD client in BYOD mode). Just omit them.
 
 3. **Create STRATEGY.md**: Ask me about my business to fill in each section:
    - **Persona**: Who is the target customer? (role, age, goals, pain points)

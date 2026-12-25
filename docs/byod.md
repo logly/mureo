@@ -167,7 +167,7 @@ search-term gaps, keyword quality scores, etc.
 |---|---|
 | `mureo byod import <file.xlsx>` | Import a Sheet bundle. Aborts if the target platform already has BYOD data. |
 | `mureo byod import <file.xlsx> --replace` | Overwrite existing BYOD data for the platform present in the bundle. |
-| `mureo byod status` | Show per-platform mode (BYOD / Live API / not configured). |
+| `mureo byod status` | Show per-platform mode (BYOD / Live API / not configured). Live API and "not configured" reflect only whether the built-in credentials file exists; an account configured through a plugin or a per-workspace credential store is not reflected. |
 | `mureo byod remove --<platform>` | Remove BYOD data for one platform (`--google-ads` / `--meta-ads`). |
 | `mureo byod clear` | Wipe `~/.mureo/byod/` entirely. |
 | `mureo byod clear --yes` | Skip the confirmation prompt. |

@@ -893,6 +893,9 @@
   </dialog>
 
   <script src="/static/app.js"></script>
+  <!-- The "server has stopped" bar and the heartbeat. app.js's postJson
+       and the About tab's restart flows read its global at call time. -->
+  <script src="/static/connection.js"></script>
   <script src="/static/landing.js"></script>
   <script src="/static/wizard_provider_choice.js"></script>
   <script src="/static/wizard_platforms.js"></script>
@@ -903,6 +906,9 @@
   <!-- Shared by the Meta connector card and the TikTok install card, so
        it must load before both. -->
   <script src="/static/connector_url_row.js"></script>
+  <!-- The hosted Connect control: the TikTok install card and the Setup
+       tab's TikTok row both build it, so it must load before both. -->
+  <script src="/static/hosted_connect.js"></script>
   <script src="/static/auth_wizards_meta.js"></script>
   <script src="/static/auth_wizards_plugin.js"></script>
   <script src="/static/wizard_install_slots.js"></script>
@@ -973,5 +979,18 @@
        message string; aria-atomic or scoping is required to avoid
        double-announce. See #184 review notes. -->
   <div class="app-toast" data-toast hidden></div>
+
+  <!-- The configure server has stopped, or came back as another version
+       (connection.js). Body-level for the same reason as the toast. -->
+  <div class="connection-banner" data-connection-banner role="status" aria-live="polite" hidden>
+    <div class="connection-banner-state" data-connection-state="stopped" hidden>
+      <strong data-i18n="connection.stopped_title">mureo configure has stopped.</strong>
+      <span><span data-i18n="connection.stopped_body_before">Run </span><code>mureo configure</code><span data-i18n="connection.stopped_body_after"> in your terminal again. This page reconnects by itself.</span></span>
+    </div>
+    <div class="connection-banner-state" data-connection-state="updated" hidden>
+      <span data-i18n="connection.updated">mureo was updated. Reload this page to use the new version.</span>
+      <button type="button" class="btn btn-primary" data-connection-reload data-i18n="connection.reload">Reload</button>
+    </div>
+  </div>
 </body>
 </html>

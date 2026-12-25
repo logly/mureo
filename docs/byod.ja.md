@@ -173,7 +173,7 @@ mureo の MCP サーバーが取り込み済みのデータを自動検出しま
 |---|---|
 | `mureo byod import <file.xlsx>` | Sheet bundle を取り込む。対象プラットフォームに既にデータがあると拒否される |
 | `mureo byod import <file.xlsx> --replace` | 既存の BYOD データを上書きして取り込む |
-| `mureo byod status` | プラットフォーム別のモード（BYOD / Live API / 未設定）を表示 |
+| `mureo byod status` | プラットフォーム別のモード（BYOD / Live API / 未設定）を表示。Live API と未設定は組み込みの認証情報ファイルがあるかどうかだけを見た結果で、プラグインやワークスペースごとの認証情報ストアで設定したアカウントは反映されません |
 | `mureo byod remove --<platform>` | 1 プラットフォームの BYOD データを削除（`--google-ads` / `--meta-ads`） |
 | `mureo byod clear` | `~/.mureo/byod/` をまるごと削除 |
 | `mureo byod clear --yes` | 確認プロンプトをスキップ |

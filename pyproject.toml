@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mureo"
-version = "0.53.0"
+version = "0.56.3"
 description = "Your local-first AI ad ops crew. Works with Claude Code, Cursor, Codex & Gemini."
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -19,11 +19,18 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries",
 ]
 
 dependencies = [
-    "google-ads>=32.0,<33",
+    # The range covers the release lines that ship the Google Ads API version
+    # mureo speaks (v25: lines 32 through 35). The library caps the Python
+    # version per release, so the newest Python installs only with the newest
+    # line. A 36.x line is admitted only together with a check that it still
+    # ships that API version.
+    "google-ads>=32.0,<36",
     "google-auth>=2.28,<3",
     "google-auth-oauthlib>=1.2,<2",
     "httpx>=0.27,<1",
@@ -89,8 +96,8 @@ dev = [
     # mocked; playwright stays out of CI — it lives in the "creative"
     # runtime extra only).
     "jinja2>=3.1,<4",
-    "pytest>=7.4,<9",
-    "pytest-asyncio>=0.23,<1",
+    "pytest>=8.2,<9",
+    "pytest-asyncio>=1.0,<2",
     "pytest-cov>=4.1,<7",
     "pytest-mock>=3.12,<4",
     "black>=23.12,<25",

@@ -77,6 +77,9 @@ function page(p, posts, reloads) {
     wizard: wizard,
     posts: posts,
     reloads: reloads,
+    setToast: (fn) => {
+      p.sandbox.MUREO.toast = fn;
+    },
     enterHostStep: async function () {
       wizard.state.stepIndex = 0;
       wizard.render();
@@ -163,6 +166,18 @@ test.describe("wizard host step refreshes the status for the chosen host", funct
     assert.equal(p.reloads(), 1);
     assert.equal(p.step(), "basic");
     assert.equal(isDone(p.skillsPill()), false);
+  });
+
+  test.it("retries once and then says so when the server cannot be reached", async function () {
+    // postJson resolves (it does not throw) when the server is gone.
+    const unreachable = { ok: false, status: 0, body: { error: "server_unreachable" } };
+    const p = boot(STALE, { answer: unreachable });
+    const toasts = [];
+    p.setToast((msg) => toasts.push(msg));
+    await p.enterHostStep();
+    assert.equal(p.posts.length, 2);
+    assert.equal(p.reloads(), 0);
+    assert.deepEqual(toasts, ["wizard.host.sync_failed"]);
   });
 
   test.it("posts the host exactly once across the refresh", async function () {

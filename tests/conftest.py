@@ -127,6 +127,24 @@ def _isolate_credential_writes(monkeypatch, tmp_path_factory):
     runtime_context.reset_runtime_context()
 
 
+@pytest.fixture(autouse=True)
+def _no_bundled_codex_binary(monkeypatch):
+    """Hide the Codex executable a desktop app bundles from every test.
+
+    ``mureo.providers.config_writer._codex_bin`` falls back to the copy of
+    ``codex`` inside the macOS desktop app when none is on PATH. A developer
+    machine with that app installed would otherwise hand a test whose fake
+    PATH is empty a real executable — and a test that expects "no CLI"
+    would run the real one against the real ``~/.codex``. Autouse in the
+    root ``conftest.py`` for the same reason as the fixtures above; a test
+    of the lookup itself patches the candidates with paths under
+    ``tmp_path``.
+    """
+    from mureo.providers import config_writer
+
+    monkeypatch.setattr(config_writer, "_codex_app_binaries", lambda: ())
+
+
 @pytest.fixture
 def fake_home(tmp_path: Path) -> Path:
     """A home directory with a populated ``~/.mureo``, for the credential guard.

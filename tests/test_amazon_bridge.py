@@ -9,6 +9,7 @@ session and forwards. The session is dependency-injected.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from pathlib import Path
 
@@ -138,7 +139,7 @@ class TestHandleMcpTool:
     def test_satisfies_mcp_tool_provider_shape(self, tmp_path: Path) -> None:
         b = _bridge(tmp_path)
         assert callable(b.mcp_tools)
-        assert asyncio.iscoroutinefunction(b.handle_mcp_tool)
+        assert inspect.iscoroutinefunction(b.handle_mcp_tool)
 
 
 @pytest.mark.unit
@@ -1109,8 +1110,8 @@ def test_importing_the_bridge_first_does_not_break_plugin_discovery() -> None:
         # Python 3.10) run inside collection. Escalating those would fail
         # this test for a third party's release calendar; the canary that
         # matters — PluginToolWarning, i.e. discovery actually degraded —
-        # stays an error. google-ads 32.x adds a DeprecationWarning at
-        # import on Python 3.10 (#751) — scoped to that package so a
+        # stays an error. google-ads adds a DeprecationWarning at import
+        # on Python 3.10 (#751) — scoped to that package so a
         # deprecation raised by mureo's own imports still escalates.
         "warnings.simplefilter('default', FutureWarning)\n"
         "warnings.filterwarnings('default', category=DeprecationWarning,"

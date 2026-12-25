@@ -4,15 +4,15 @@
 // install that answers `needs_credentials`. Kept out of auth_wizards.js so
 // that file stays within the 800-line budget. Loaded BEFORE auth_wizards.js,
 // which re-exports renderProvidersInstall through window.MUREO_AUTH; the
-// Meta connector card (window.MUREO_AUTH_META) and the endpoint copy row
-// (window.MUREO_CONNECTOR_ROW) are read at call time.
+// Meta connector card (window.MUREO_AUTH_META), the endpoint copy row
+// (window.MUREO_CONNECTOR_ROW) and the hosted Connect control with the
+// TikTok endpoint (window.MUREO_HOSTED_CONNECT) are read at call time.
 
 (function () {
   "use strict";
 
   const PROVIDER_INSTALL_ORDER = ["google_ads", "meta_ads", "ga4", "tiktok_ads"];
-  const TIKTOK_HOSTED_URL =
-    "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer";
+  const TIKTOK_PROVIDER_ID = "tiktok-ads-official";
 
   // Google Ads is the one platform this step installs for that also has
   // tools of mureo's own. Anywhere else the official MCP is the only path,
@@ -89,7 +89,8 @@
       setStatus("wizard.providers_install.still_needs_credentials");
     } else {
       let key = "wizard.providers_install.failed";
-      let detail = outcome.ok ? res.body.detail || st : outcome.code || "request_failed";
+      const code = MUREO.failureCodeText(outcome.code || "request_failed");
+      let detail = outcome.ok ? res.body.detail || st : code;
       if (outcome.code === "installer_missing") { // detail: the executable
         key = "wizard.providers_install.installer_missing";
         detail = outcome.body.detail || "unknown";
@@ -196,29 +197,33 @@
   // needs neither Meta's connector-confirm flow nor a native-disable
   // step. Show a simple, host-specific setup card (the same DCR guidance
   // as the dashboard) plus a copy-able endpoint. Advancing is via the
-  // outer wizard's Next (no Install button — mureo registers nothing;
-  // the user runs `claude mcp add` / a connector, then /mcp). Handled by
-  // its own branch, so the Meta-only `isHosted` check is left untouched.
+  // outer wizard's Next (no Install button — mureo registers nothing on
+  // Claude; the user runs `claude mcp add` + /mcp or adds a connector).
+  // On Codex the card is the Connect control (hosted_connect.js), which
+  // has Codex register it and open the sign-in. Handled by its own
+  // branch, so the Meta-only `isHosted` check is left untouched.
   function buildTiktokHostedCard(wrap, state, platform) {
     wrap.innerHTML =
       "<h3>" + MUREO.t("wizard.provider_banner." + platform) + "</h3>";
+    const connect = window.MUREO_HOSTED_CONNECT;
+    if (state.host === "codex") {
+      wrap.appendChild(connect.build(TIKTOK_PROVIDER_ID, { host: state.host }));
+      return wrap;
+    }
     const noteKey =
       state.host === "claude-desktop"
         ? "dashboard.provider_tiktok_desktop_note"
-        : state.host === "codex"
-        ? "dashboard.provider_tiktok_codex_note"
         : "dashboard.provider_tiktok_oauth_note";
     const note = document.createElement("p");
     note.className = "dashboard-provider-hosted-note";
     note.textContent = MUREO.t(noteKey);
     note.setAttribute("data-i18n", noteKey);
     wrap.appendChild(note);
-    // The endpoint row is omitted on Codex, where the provider is not wired.
-    if (state.host !== "codex") {
-      wrap.appendChild(
-        window.MUREO_CONNECTOR_ROW.buildEndpointCopyRow(TIKTOK_HOSTED_URL)
-      );
-    }
+    wrap.appendChild(
+      window.MUREO_CONNECTOR_ROW.buildEndpointCopyRow(
+        connect.endpointUrl(TIKTOK_PROVIDER_ID)
+      )
+    );
     return wrap;
   }
 
@@ -259,7 +264,7 @@
       if (outcome.code === "installer_missing") { // detail: the executable
         return ctx.fail(outcome.body.detail, "wizard.providers_install.installer_missing");
       }
-      return ctx.fail(outcome.code || "request_failed"); // error, then detail
+      return ctx.fail(MUREO.failureCodeText(outcome.code || "request_failed"));
     }
     const st = outcome.body.status;
     if (st === "ok" || st === "noop") { // noop: already registered
@@ -347,7 +352,7 @@
     wrap.style.marginTop = "16px";
     const providerId = platform.replace("_", "-") + "-official";
 
-    if (providerId === "tiktok-ads-official") {
+    if (providerId === TIKTOK_PROVIDER_ID) {
       return buildTiktokHostedCard(wrap, state, platform);
     }
 

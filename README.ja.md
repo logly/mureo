@@ -55,7 +55,7 @@ mureo は Google 広告、Meta 広告、Search Console の接続と、ChatGPT �
 
 ## クイックスタート（2分で動きを見る）
 
-必要なのは Python 3.10 以上と [Claude Code](https://claude.com/claude-code) だけです（Cursor、Codex CLI、Gemini CLI でも動きます。詳しくは[そのほかのエージェントとホスト](#そのほかのエージェントとホスト)）。**デモシナリオ**は合成データで動くため、広告アカウントの認証情報も、OAuth も、サインアップも要りません。
+必要なのは Python 3.10〜3.14 と [Claude Code](https://claude.com/claude-code) だけです（Cursor、Codex CLI、Gemini CLI でも動きます。詳しくは[そのほかのエージェントとホスト](#そのほかのエージェントとホスト)）。**デモシナリオ**は合成データで動くため、広告アカウントの認証情報も、OAuth も、サインアップも要りません。
 
 ```bash
 pip install mureo
@@ -303,6 +303,8 @@ mureo auth check-google    # Google広告の認証情報を表示（マスク済
 mureo auth check-meta      # Meta広告の認証情報を表示（マスク済み）
 ```
 
+これらのコマンドが示すのは、組み込みの Google Ads / Meta Ads / Amazon Ads の認証情報だけです。プラグイン独自のツール群で設定したアカウントはここに出ません。そのツール群での読み取りが成功すれば接続できています。
+
 スキーマ、環境変数の一覧、ホスト別のセットアップ手順は **[認証ガイド →](docs/authentication.ja.md)** にまとめています。
 
 ### 戦略コンテキスト
@@ -319,7 +321,7 @@ mureo auth check-meta      # Meta広告の認証情報を表示（マスク済�
 
 **ChatGPT 広告**は、mureo に同梱のプロバイダが OpenAI の Advertiser API を通じて読み取り、変更します。広告アカウント、利用上限、キャンペーン、広告グループ、広告、インサイト、変更履歴を読む 10 個のツールと、一時停止・再開、名前、配信期間、予算、入札、アカウントの 1 日の利用上限を変更する 11 個のツールがあり、変更はそれぞれ取り消し操作とともに `action_log` に記録されます。さらに、キャンペーン・広告グループ・広告の作成（常に一時停止の状態）とアーカイブ、画像アップロード、広告のプレビュー、地域の検索のツールがあります（作成・アーカイブ・アップロードは取り消し操作なしで記録されます）。さらに、カスタムオーディエンスの作成とローカルファイルからのメンバー追加・削除（メールアドレスと電話番号は端末上でハッシュ化されます）、ピクセルとコンバージョンイベントの設定、コンバージョンのレポートのツールがあります（オーディエンス・ピクセル・イベントの作成とメンバーの変更は取り消し操作なしで記録されます）。Ads Manager の設定ページでご自身の広告アカウント用の Ads API キーを作成し（1 つのキーで読めるアカウントは 1 つです）、`mureo configure` の **ChatGPT Ads** カードに貼り付けるか、`CHATGPT_ADS_API_KEY` に設定します。`MUREO_DISABLE_CHATGPT_ADS=1` を設定するとこのプロバイダを無効にできます。**[ChatGPT Ads ガイド →](docs/chatgpt-ads.ja.md)**
 
-**TikTok 広告**は、TikTok の公式ホスト型 MCP（TikTok for Business MCP Server）経由で対応しています。mureo は公式プロバイダ `tiktok-ads-official` として同梱しており、mureo はローカルには登録しません。`mureo configure` のダッシュボードと `mureo providers add tiktok-ads-official` は、Claude.ai のカスタムコネクタとして追加する手順を表示します（Claude の有料プランが必要です）。追加後、ブラウザで TikTok for Business アカウントにサインインして認可します（Developer Token は不要）。接続後は `tiktok_ads` が他媒体と同格のプラットフォームとして扱われ、`/daily-check` やレポートに含まれ、承認済みの変更は action log に記録されます。mureo ネイティブの分析（異常検知の基準値、RSA 監査）は引き続き Google / Meta 向けです。
+**TikTok 広告**は、TikTok の公式ホスト型 MCP（TikTok for Business MCP Server）経由で対応しています。mureo は公式プロバイダ `tiktok-ads-official` として同梱しており、mureo はローカルには登録しません。`mureo configure` のダッシュボードと `mureo providers add tiktok-ads-official` は、Claude.ai のカスタムコネクタとして追加する手順を表示します（Claude の有料プランが必要です）。追加後、ブラウザで TikTok for Business アカウントにサインインして認可します（Developer Token は不要）。Codex では、ダッシュボードの「接続する」ボタンを押すと Codex が登録し、同じサインインが開きます（[docs/integrations.md](docs/integrations.md#tiktok-ads)）。接続後は `tiktok_ads` が他媒体と同格のプラットフォームとして扱われ、`/daily-check` やレポートに含まれ、承認済みの変更は action log に記録されます。mureo ネイティブの分析（異常検知の基準値、RSA 監査）は引き続き Google / Meta 向けです。
 
 GA4 の MCP サーバー（例: [Google Analytics MCP](https://github.com/googleanalytics/google-analytics-mcp)）を mureo と併設すると、ワークフローコマンドが GA4 のデータ（CVR、ユーザー行動、LP パフォーマンス）も取り込みます。GA4 はオプションで、なくても全コマンドが動作します。mureo は同じセッション内の任意の MCP サーバーと共存でき、利用できるデータをワークフローが自動的に取り込みます。セットアップ手順は **[連携ガイド →](docs/integrations.md)**（英語）を参照してください。
 
@@ -350,7 +352,7 @@ pytest --cov=mureo --cov-report=term-missing  # カバレッジ付き
 ruff check mureo/ && black mureo/ && mypy mureo/  # lint & format
 ```
 
-Python 3.10以上が必要です。詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
+Python 3.10〜3.14 が必要です。詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 
 ## ライセンス
 

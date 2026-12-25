@@ -33,15 +33,15 @@
     }
   }
 
-  // Push the host to the server, retrying once, and surfacing a toast
-  // instead of silently swallowing a persistent failure (a silent
-  // failure is exactly what routed a Desktop user down the Code path).
+  // Push the host to the server, retrying once when it cannot be reached and
+  // then surfacing a toast instead of silently swallowing the failure (a
+  // silent failure is exactly what routed a Desktop user down the Code path).
   function syncHostToServer(host, retried) {
     return MUREO.postJson("/api/host", { host: host })
       .then(function (res) {
+        if (MUREO.postOutcome(res).code === "server_unreachable") throw new Error();
         if (!res || !res.ok) return null;
-        // A failure inside the refresh is not a failed host sync: it must
-        // not reach the retry below, which would post the host again.
+        // A refresh failure is not a failed sync: it must not reach the retry.
         return refreshStatusForHost(host).catch(function (err) {
           console.error("status refresh failed", err);
         });
@@ -602,11 +602,10 @@
       STATE.host !== "codex" &&
       STATE.platforms.meta_ads &&
       STATE.providerChoice.meta_ads === "official";
-    // TikTok's hosted MCP always needs a post-wizard step (browser OAuth
-    // via `claude mcp add` on Code / a connector on Desktop), so it is
-    // surfaced as a pending reminder rather than a "saved" summary row.
-    // Not applicable on Codex, where it is not wired.
-    const tiktokPending = STATE.host !== "codex" && STATE.platforms.tiktok_ads;
+    // TikTok is a reminder, never a "saved" row (on Codex dropped once ✓).
+    const tiktokPendingKey = STATE.host === "codex"
+      ? "wizard.completed.pending_tiktok_codex"
+      : "wizard.completed.pending_tiktok";
     // Amazon's tools come from a locally generated manifest, so saved
     // credentials alone do not yet expose a single tool. That is a real
     // remaining step on every host — surfaced as a reminder rather than a
@@ -618,8 +617,7 @@
     offeredPlatforms().forEach(function (p) {
       if (!STATE.platforms[p]) return;
       if (p === "meta_ads" && metaPending) return;
-      // TikTok is never a "saved" row: pending (Code/Desktop) → shown as a
-      // reminder below; on Codex it is omitted (not available there).
+      // TikTok is never a "saved" row: it is the reminder below.
       if (p === "tiktok_ads") return;
       if (p === "amazon_ads" && amazonPending) return;
       summary.appendChild(buildCompletedRow(p));
@@ -639,18 +637,20 @@
       reminder.appendChild(body);
       wrap.appendChild(reminder);
     }
-    if (tiktokPending) {
+    if (STATE.platforms.tiktok_ads) {
       const reminder = document.createElement("div");
       reminder.className = "wizard-pending-reminder";
       const head = document.createElement("strong");
       head.textContent = MUREO.t("wizard.platforms.tiktok_ads");
       head.setAttribute("data-i18n", "wizard.platforms.tiktok_ads");
       const body = document.createElement("span");
-      body.textContent = MUREO.t("wizard.completed.pending_tiktok");
-      body.setAttribute("data-i18n", "wizard.completed.pending_tiktok");
+      body.textContent = MUREO.t(tiktokPendingKey);
+      body.setAttribute("data-i18n", tiktokPendingKey);
       reminder.appendChild(head);
       reminder.appendChild(body);
       wrap.appendChild(reminder);
+      const connect = STATE.host === "codex" ? window.MUREO_HOSTED_CONNECT : null;
+      if (connect) connect.dropWhenConnected("tiktok-ads-official", reminder);
     }
     if (amazonPending) {
       const reminder = document.createElement("div");

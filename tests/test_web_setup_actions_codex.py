@@ -181,3 +181,176 @@ def test_clear_all_removes_codex_skills_not_claude(home: Path) -> None:
         {p.name for p in codex_skills.iterdir()} if codex_skills.exists() else set()
     )
     assert not (bundled & remaining)
+
+
+def _listing_by_cli(monkeypatch: pytest.MonkeyPatch, codex_stdout: str) -> None:
+    """``claude mcp list`` reports Meta connected, ``codex mcp list --json``
+    answers ``codex_stdout``; a guard reading the wrong host's listing
+    would therefore see the opposite answer."""
+    from types import SimpleNamespace
+
+    claude_stdout = "claude.ai MetaAds: https://mcp.facebook.com/ads - ✓ Connected\n"
+
+    def fake_run(argv: list[str], **_: object) -> SimpleNamespace:
+        stdout = codex_stdout if argv[0].endswith("codex") else claude_stdout
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(
+        "mureo.providers.config_writer.shutil.which",
+        lambda name: f"/usr/bin/{name}",
+    )
+    monkeypatch.setattr("mureo.providers.config_writer.subprocess.run", fake_run)
+
+
+@pytest.mark.unit
+def test_meta_official_refused_when_codex_listing_has_no_meta(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Codex the switch reads Codex's own listing, the same one the
+    dashboard row reads, so a Meta connector visible only to Claude Code
+    does not let the native tools step aside in the Codex config."""
+    sa.install_mureo_mcp(home=home, host="codex")
+    _listing_by_cli(monkeypatch, "[]")
+
+    refused = sa.set_native_preference("meta_ads", True, home=home, host="codex")
+
+    assert refused.status == "error"
+    assert (refused.code, refused.http_status) == ("connector_not_connected", 400)
+    disable = collect_status("codex", home=home).as_dict()["mureo_disable"]
+    assert disable["meta_ads"] is False
+    assert "MUREO_DISABLE_META_ADS" not in _config(home).read_text()
+
+
+@pytest.mark.unit
+def test_meta_official_guard_probes_the_running_host(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sa.install_mureo_mcp(home=home, host="codex")
+    seen: list[tuple[str, str]] = []
+
+    def probe(spec: object, host: str = "claude-code") -> bool:
+        seen.append((getattr(spec, "id", ""), host))
+        return False
+
+    monkeypatch.setattr(
+        "mureo.providers.config_writer.is_hosted_provider_connected", probe
+    )
+    sa.set_native_preference("meta_ads", True, home=home, host="codex")
+
+    assert seen == [("meta-ads-official", "codex")]
+
+
+# What ``codex mcp add`` leaves behind: every begin marker is gone and the
+# mureo and provider blocks are plain tables (Codex CLI 0.160.0).
+_REWRITTEN_BY_CODEX = """\
+# user comment at top
+model = "gpt-5"
+
+[mcp_servers.mureo]
+command = "/usr/bin/true"
+args = ["-m", "mureo.mcp"]
+
+[mcp_servers.mureo.env]
+MUREO_DISABLE_META_ADS = "1"
+
+[mcp_servers.google-ads-official]
+command = "/usr/bin/true"
+args = ["x"]
+
+[mcp_servers.probe-stdio]
+command = "/usr/bin/true"
+# <<< mureo-mcp:google-ads-official <<<
+"""
+
+
+@pytest.mark.unit
+def test_status_and_toggle_after_codex_rewrite(home: Path) -> None:
+    cfg = _config(home)
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(_REWRITTEN_BY_CODEX, encoding="utf-8")
+
+    snap = collect_status("codex", home=home).as_dict()
+    assert snap["providers_installed"]["mureo"] is True
+    assert snap["providers_installed"]["google-ads-official"] is True
+    assert "probe-stdio" not in snap["providers_installed"]
+    assert snap["mureo_disable"]["meta_ads"] is True
+    assert "google-ads-official" in sa._installed_official_providers(home, host="codex")
+
+    assert (
+        sa.set_native_preference("google_ads", True, home=home, host="codex").status
+        == "ok"
+    )
+    disable = collect_status("codex", home=home).as_dict()["mureo_disable"]
+    assert disable == {"google_ads": True, "meta_ads": True, "ga4": False}
+    meta = 'MUREO_DISABLE_META_ADS = "1"\n'
+    assert cfg.read_text(encoding="utf-8") == _REWRITTEN_BY_CODEX.replace(
+        meta, meta + 'MUREO_DISABLE_GOOGLE_ADS = "1"\n'
+    )
+
+
+@pytest.mark.unit
+def test_remove_provider_after_codex_rewrite(home: Path) -> None:
+    cfg = _config(home)
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(_REWRITTEN_BY_CODEX, encoding="utf-8")
+
+    assert sa.remove_provider(
+        "google-ads-official", home=home, host="codex"
+    ).status == ("ok")
+    provider = '[mcp_servers.google-ads-official]\ncommand = "/usr/bin/true"\n'
+    expected = _REWRITTEN_BY_CODEX.replace(provider + 'args = ["x"]\n\n', "")
+    expected = expected.replace("# <<< mureo-mcp:google-ads-official <<<\n", "")
+    assert cfg.read_text(encoding="utf-8") == expected
+
+
+# An untagged table these writers cannot edit without losing a line: its
+# ``args`` array spans several lines.
+_NOT_PLAIN = """\
+[mcp_servers.mureo]
+command = "/usr/bin/true"
+args = [
+  "-m",
+  "mureo.mcp",
+]
+
+[mcp_servers.mureo.env]
+MUREO_DISABLE_GOOGLE_ADS = "1"
+
+[mcp_servers.google-ads-official]
+command = "/usr/bin/true"
+args = [
+  "x",
+]
+"""
+
+
+@pytest.mark.unit
+def test_toggle_refusal_is_a_failed_internal_error(home: Path) -> None:
+    cfg = _config(home)
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(_NOT_PLAIN, encoding="utf-8")
+
+    res = sa.set_native_preference("google_ads", False, home=home, host="codex")
+    assert (res.status, res.code, res.detail, res.http_status) == (
+        "error",
+        "internal_error",
+        "CodexConfigConflictError",
+        500,
+    )
+    assert cfg.read_text(encoding="utf-8") == _NOT_PLAIN
+
+
+@pytest.mark.unit
+def test_remove_refusal_is_a_failed_internal_error(home: Path) -> None:
+    cfg = _config(home)
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(_NOT_PLAIN, encoding="utf-8")
+
+    res = sa.remove_provider("google-ads-official", home=home, host="codex")
+    assert (res.status, res.code, res.detail, res.http_status) == (
+        "error",
+        "internal_error",
+        "CodexConfigConflictError",
+        500,
+    )
+    assert cfg.read_text(encoding="utf-8") == _NOT_PLAIN
