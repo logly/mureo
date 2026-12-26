@@ -54,7 +54,10 @@ from pathlib import Path
 import typer
 
 from mureo.cli.credential_guard_refresh import report_credential_guard_refresh
-from mureo.cli.mcp_registration_refresh import report_mcp_registration_refresh
+from mureo.cli.mcp_registration_refresh import (
+    report_mcp_registration_refresh,
+    report_provider_registration_refresh,
+)
 from mureo.cli.native_skills import install_native_skills
 from mureo.cli.service_cmd import _resolve_backend
 from mureo.cli.setup_cmd import install_skills
@@ -364,12 +367,17 @@ def _restart_managed_service() -> None:
 def _refresh_installed_state() -> None:
     """Refresh the guard hooks and the MCP registrations; never raises.
 
-    Like the guard hooks, the launch arguments of a registration come
-    from the package pip just installed, so both run in the new
-    interpreter. Each runs on its own, so a fault in one never skips the
-    other.
+    Like the guard hooks, the launch arguments of a registration (the
+    ``mureo`` entry and the official provider entries) come from the package
+    pip just installed, so all run in the new interpreter. Each runs on its
+    own, so a fault in one never skips the others.
     """
-    for refresh in (report_credential_guard_refresh, report_mcp_registration_refresh):
+    refreshes = (
+        report_credential_guard_refresh,
+        report_mcp_registration_refresh,
+        report_provider_registration_refresh,
+    )
+    for refresh in refreshes:
         try:
             refresh()
         except Exception as exc:  # noqa: BLE001 — one refresh must not skip the other

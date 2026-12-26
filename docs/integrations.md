@@ -31,7 +31,7 @@ Add the provider with the CLI:
 mureo providers add ga4-official
 ```
 
-mureo installs the official server via `pipx` (`pipx install analytics-mcp`) and registers it in your MCP client config alongside mureo — no `.mcp.json` hand-editing required. `mureo configure` walks you through the same step from the dashboard or the setup wizard.
+mureo installs the official server via `pipx` (`pipx install analytics-mcp`) and registers it in your MCP client config alongside mureo — no `.mcp.json` hand-editing required. The registered command is the interpreter mureo runs on (`<python>`) with `-I -c` and a one-line program that changes to that interpreter's installation folder and then starts `pipx run --python <python> --spec analytics-mcp analytics-mcp`: the AI host starts the server in the folder it was opened in, and pipx started there runs or imports files it finds in it. To copy the entry into another config, take it from `mureo providers add ga4-official --dry-run`. `mureo configure` walks you through the same step from the dashboard or the setup wizard.
 
 Re-running `mureo configure` lists GA4 on the setup wizard's platform step under every credential backend, including a multi-account one. When the credential store already holds a complete `ga4` section (both the credential file path and the project id; for example one written by a credential provider's `on_oauth_persisted` hook, see #939), the wizard skips the credential-path and project-id inputs and goes straight to the install step. A provider that wrote that section can remove it again in its `on_oauth_disconnected` hook when the operator disconnects the provider (#985).
 

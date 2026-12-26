@@ -239,11 +239,25 @@ def _build_desired_config(
     return desired_config
 
 
+def is_current_claude_entry(
+    spec: ProviderSpec,
+    entry: object,
+    *,
+    extra_env: Mapping[str, str] | None = None,
+) -> bool:
+    """Whether ``entry`` is what :func:`add_provider_to_claude_settings`
+    writes for ``spec`` with ``extra_env``; its file mode leaves such an
+    entry as it is. The ``"type": "stdio"`` the writer adds is part of it.
+    """
+    return entry == _build_desired_config(spec, extra_env)
+
+
 def add_provider_to_claude_settings(
     spec: ProviderSpec,
     *,
     settings_path: Path | None = None,
     extra_env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
 ) -> AddResult:
     """Register ``spec`` with Claude Code (user scope) idempotently.
 
@@ -261,6 +275,9 @@ def add_provider_to_claude_settings(
             ``env`` (e.g. ``GOOGLE_ADS_*`` resolved from credentials.json).
             Empty/omitted keeps the pre-fix bare-block shape. Flows into
             both the CLI ``add-json`` payload and the file-mode merge.
+        timeout: seconds each ``claude mcp`` call may take (CLI mode only);
+            on expiry ``subprocess.TimeoutExpired`` propagates, after the
+            ``remove`` when the ``add-json`` expired. ``None``: no limit.
 
     Returns:
         ``AddResult(changed=True)`` when registration was (re)written.
@@ -277,14 +294,10 @@ def add_provider_to_claude_settings(
 
     if settings_path is None and _claude_bin() is not None:
         _check_provider_id(spec.id)
-        _claude_mcp("remove", spec.id, "--scope", "user")  # best-effort
-        completed = _claude_mcp(
-            "add-json",
-            spec.id,
-            json.dumps(desired_config),
-            "--scope",
-            "user",
-        )
+        scope = ("--scope", "user")
+        _claude_mcp("remove", spec.id, *scope, timeout=timeout)  # best-effort
+        payload = json.dumps(desired_config)
+        completed = _claude_mcp("add-json", spec.id, payload, *scope, timeout=timeout)
         if completed.returncode != 0:
             # The add-json payload now carries credential env values
             # (GOOGLE_ADS_*). A rejecting CLI commonly echoes the
@@ -328,7 +341,7 @@ def add_provider_to_claude_settings(
         # ``[..] != (..)`` and report ``changed=True`` on every re-add,
         # breaking the idempotency contract documented above.
         current = mcp_servers.get(spec.id)
-        if current == desired_config:
+        if is_current_claude_entry(spec, current, extra_env=extra_env):
             return AddResult(changed=False)
 
         mcp_servers[spec.id] = desired_config

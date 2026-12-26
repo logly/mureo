@@ -40,6 +40,7 @@ from __future__ import annotations
 import inspect
 import json
 import platform
+import sys
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -682,9 +683,9 @@ class TestInstallProviderDesktopHost:
         self, tmp_path: Path
     ) -> None:
         """google-ads-official on Desktop (Q1): ``run_install(spec)`` is
-        STILL invoked (mocked, returncode 0); the
-        ``{"command":"pipx","args":[...]}`` block is written to
-        ``claude_desktop_config.json`` (NOT settings.json)."""
+        STILL invoked (mocked, returncode 0); the catalog's stdio
+        ``{"command","args"}`` block (pipx started through the interpreter)
+        is written to ``claude_desktop_config.json`` (NOT settings.json)."""
         from mureo.web import setup_actions
 
         cfg = _desktop_cfg(tmp_path)
@@ -702,8 +703,8 @@ class TestInstallProviderDesktopHost:
         assert result.status == "ok"
         mock_run.assert_called_once()
         payload = json.loads(cfg.read_text(encoding="utf-8"))
-        assert payload["mcpServers"][_GOOGLE]["command"] == "pipx"
-        assert payload["mcpServers"][_GOOGLE]["args"][0] == "run"
+        assert payload["mcpServers"][_GOOGLE]["command"] == sys.executable
+        assert payload["mcpServers"][_GOOGLE]["args"][3:5] == ["pipx", "run"]
         assert not (tmp_path / ".claude" / "settings.json").exists()
 
     def test_pipx_desktop_does_not_call_disable_in_mureo(self, tmp_path: Path) -> None:
@@ -1084,9 +1085,9 @@ class TestHostedHttpDesktopManualRequired:
         assert result.detail == _META
 
     def test_pipx_provider_desktop_block_unchanged(self, tmp_path: Path) -> None:
-        """pipx providers on Desktop keep their existing
-        ``{"command":"pipx","args":[...]}`` block (the manual-required
-        short-circuit is gated on ``hosted_http`` only)."""
+        """pipx providers on Desktop keep their stdio
+        ``{"command","args"}`` block (the manual-required short-circuit is
+        gated on ``hosted_http`` only)."""
         from mureo.web import setup_actions
 
         expected = _unfreeze(get_provider(_GOOGLE).mcp_server_config)
@@ -1104,7 +1105,7 @@ class TestHostedHttpDesktopManualRequired:
 
         block = json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"][_GOOGLE]
         assert block == expected
-        assert block["command"] == "pipx"
+        assert block["command"] == sys.executable
         assert "mcp-remote" not in json.dumps(block)
 
     def test_hosted_http_desktop_skips_subprocess(self, tmp_path: Path) -> None:

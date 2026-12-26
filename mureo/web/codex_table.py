@@ -254,7 +254,18 @@ def main_key_line(lines: list[str], server_id: str, key: str) -> int | None:
     return None
 
 
-_TOML_UNESCAPE = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
+#: The one-character escapes of a TOML basic string. ``\b`` and ``\f``
+#: decode to control characters, so a value holding one is not read as
+#: printable text.
+_TOML_UNESCAPE = {
+    "\\": "\\",
+    '"': '"',
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+}
 
 #: Hex digits after ``\u`` / ``\U``. ``mureo setup codex`` writes ``command``
 #: with ``json.dumps``, which spells a non-ASCII path character this way.

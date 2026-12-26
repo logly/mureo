@@ -8,7 +8,8 @@ Each entry describes:
 - the ``mcpServers.<id>`` payload written into ``~/.claude/settings.json``
   (for ``hosted_http`` entries this is the Claude Code ``{"type": "http",
   "url": "..."}`` shape; for local-install entries it is the
-  ``{"command": "...", "args": [...]}`` shape);
+  ``{"command": "...", "args": [...]}`` shape, which for pipx providers
+  :func:`mureo.providers.pipx_launch.pipx_run_entry` builds);
 - which credential env vars the user must set for the server to function
   (hosted entries use interactive browser OAuth on first connect, so this
   is the empty tuple);
@@ -26,6 +27,8 @@ import types
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from mureo.providers.pipx_launch import PYTHON, PipxApp
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -38,6 +41,25 @@ if TYPE_CHECKING:
 # "✗ Failed to connect". Same philosophy as the mureo MCP `sys.executable`
 # fix. Captured at import time (stable for the configure process).
 _PIPX_PYTHON = sys.executable
+
+_GOOGLE_ADS_SPEC = "git+https://github.com/googleads/google-ads-mcp.git"
+
+#: How each pipx provider is started (see :mod:`mureo.providers.pipx_launch`)
+#: and the ``args`` every earlier release registered it with under
+#: ``command`` ``pipx``: one form, unchanged since the
+#: catalog was added.
+_GOOGLE_ADS_APP = PipxApp(
+    spec=_GOOGLE_ADS_SPEC,
+    app="google-ads-mcp",
+    released=(
+        ("run", "--python", PYTHON, "--spec", _GOOGLE_ADS_SPEC, "google-ads-mcp"),
+    ),
+)
+_GA4_APP = PipxApp(
+    spec="analytics-mcp",
+    app="analytics-mcp",
+    released=(("run", "--python", PYTHON, "analytics-mcp"),),
+)
 
 InstallKind = Literal["pipx", "npm", "hosted_http"]
 CoexistsPlatform = Literal["google_ads", "meta_ads", "ga4"]
@@ -123,21 +145,9 @@ CATALOG: tuple[ProviderSpec, ...] = (
             "install",
             "--python",
             _PIPX_PYTHON,
-            "git+https://github.com/googleads/google-ads-mcp.git",
+            _GOOGLE_ADS_SPEC,
         ),
-        mcp_server_config=_freeze_config(
-            {
-                "command": "pipx",
-                "args": [
-                    "run",
-                    "--python",
-                    _PIPX_PYTHON,
-                    "--spec",
-                    "git+https://github.com/googleads/google-ads-mcp.git",
-                    "google-ads-mcp",
-                ],
-            }
-        ),
+        mcp_server_config=_freeze_config(_GOOGLE_ADS_APP.entry(_PIPX_PYTHON)),
         required_env=("GOOGLE_APPLICATION_CREDENTIALS",),
         optional_env=(
             "GOOGLE_ADS_LOGIN_CUSTOMER_ID",
@@ -199,12 +209,7 @@ CATALOG: tuple[ProviderSpec, ...] = (
         display_name="Google Analytics 4 (official MCP)",
         install_kind="pipx",
         install_argv=("pipx", "install", "--python", _PIPX_PYTHON, "analytics-mcp"),
-        mcp_server_config=_freeze_config(
-            {
-                "command": "pipx",
-                "args": ["run", "--python", _PIPX_PYTHON, "analytics-mcp"],
-            }
-        ),
+        mcp_server_config=_freeze_config(_GA4_APP.entry(_PIPX_PYTHON)),
         required_env=(
             "GOOGLE_APPLICATION_CREDENTIALS",
             "GOOGLE_PROJECT_ID",
@@ -295,3 +300,10 @@ def get_provider(provider_id: str) -> ProviderSpec:
         if spec.id == provider_id:
             return spec
     raise KeyError(provider_id)
+
+
+#: The pipx providers by catalog id, for rewriting the forms earlier
+#: releases registered.
+PIPX_APPS: Mapping[str, PipxApp] = types.MappingProxyType(
+    {"google-ads-official": _GOOGLE_ADS_APP, "ga4-official": _GA4_APP}
+)

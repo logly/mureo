@@ -5,7 +5,10 @@ from __future__ import annotations
 import typer
 
 from mureo.cli.credential_guard_refresh import report_credential_guard_refresh
-from mureo.cli.mcp_registration_refresh import report_mcp_registration_refresh
+from mureo.cli.mcp_registration_refresh import (
+    report_mcp_registration_refresh,
+    report_provider_registration_refresh,
+)
 from mureo.logging_setup import LOG_LEVEL_ENV, configure_log_path
 from mureo.web import run_configure_wizard
 from mureo.web.instance import DEFAULT_CONFIGURE_PORT
@@ -96,9 +99,11 @@ def configure(
     # An install upgraded without ``mureo upgrade`` (the UI's own upgrade,
     # which restarts this command, or ``pip install -U``) still holds the
     # credential-guard hooks and the MCP registrations of the release
-    # before; rewrite the stale ones.
+    # before (the mureo entry and the official provider entries); rewrite
+    # the stale ones.
     report_credential_guard_refresh()
     report_mcp_registration_refresh()
+    report_provider_registration_refresh()
     if serve:
         _serve_daemon(port)
         return
