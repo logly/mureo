@@ -375,7 +375,7 @@ class TestInstallersWriteTheirHostsForm:
         assert pre_tool_use(hooks_file) == credential_guard.guard_entries()
 
     def test_claude_code_rewrites_the_portable_form(self, tmp_path: Path) -> None:
-        """A Claude Code file can hold the portable form (0.56.7 wrote it);
+        """A Claude Code file can hold the portable form (an earlier release wrote it);
         it is not current there, so a re-install rewrites it."""
         settings_path = tmp_path / ".claude" / "settings.json"
         settings_path.parent.mkdir()
