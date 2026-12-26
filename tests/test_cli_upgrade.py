@@ -888,7 +888,9 @@ def test_refresh_credential_guard_swallows_errors(
     def _boom() -> None:
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr("mureo.cli.upgrade_cmd.install_credential_guard", _boom)
+    monkeypatch.setattr(
+        "mureo.cli.credential_guard_refresh.install_credential_guard", _boom
+    )
     # Must not raise.
     upgrade_cmd._refresh_credential_guard()
     assert "Credential-guard refresh skipped" in capsys.readouterr().err
@@ -1095,7 +1097,7 @@ def test_refresh_credential_guard_runs_both_refreshes(
 
     calls: list[str] = []
     monkeypatch.setattr(
-        upgrade_cmd, "_refresh_guard_hooks", lambda: calls.append("hooks")
+        upgrade_cmd, "report_credential_guard_refresh", lambda: calls.append("hooks")
     )
     monkeypatch.setattr(
         upgrade_cmd, "report_mcp_registration_refresh", lambda: calls.append("mcp")
@@ -1107,7 +1109,7 @@ def test_refresh_credential_guard_runs_both_refreshes(
 
 
 @pytest.mark.parametrize(
-    "failing", ["_refresh_guard_hooks", "report_mcp_registration_refresh"]
+    "failing", ["report_credential_guard_refresh", "report_mcp_registration_refresh"]
 )
 def test_a_failing_refresh_does_not_skip_the_other(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failing: str
@@ -1120,7 +1122,7 @@ def test_a_failing_refresh_does_not_skip_the_other(
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(
-        upgrade_cmd, "_refresh_guard_hooks", lambda: calls.append("hooks")
+        upgrade_cmd, "report_credential_guard_refresh", lambda: calls.append("hooks")
     )
     monkeypatch.setattr(
         upgrade_cmd, "report_mcp_registration_refresh", lambda: calls.append("mcp")
@@ -1129,7 +1131,9 @@ def test_a_failing_refresh_does_not_skip_the_other(
 
     upgrade_cmd._refresh_installed_state()
 
-    assert calls == (["mcp"] if failing == "_refresh_guard_hooks" else ["hooks"])
+    assert calls == (
+        ["mcp"] if failing == "report_credential_guard_refresh" else ["hooks"]
+    )
     assert "Post-upgrade refresh step failed (RuntimeError)" in capsys.readouterr().err
 
 

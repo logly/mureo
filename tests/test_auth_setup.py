@@ -1341,6 +1341,45 @@ def test_install_credential_guard_upgrades_stale_hooks(tmp_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_install_credential_guard_replaces_the_non_isolated_launch(
+    tmp_path: Path,
+) -> None:
+    """An entry with the current payload behind ``python3 -c`` is not current.
+
+    That launch puts the host's working folder first on the import path, so
+    the installer must rewrite it rather than count it as installed.
+    """
+    from mureo import credential_guard
+    from mureo.auth_setup import install_credential_guard
+    from tests.hook_guard_runner import previous_launch_command
+
+    current = credential_guard.guard_entries()
+    previous = [
+        {
+            "matcher": entry["matcher"],
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": previous_launch_command(entry["hooks"][0]["command"]),
+                }
+            ],
+        }
+        for entry in current
+    ]
+    assert previous != current
+    settings_path = tmp_path / ".claude" / "settings.json"
+    settings_path.parent.mkdir()
+    settings_path.write_text(json.dumps({"hooks": {"PreToolUse": previous}}))
+
+    with patch("mureo.auth_setup.Path.home", return_value=tmp_path):
+        result = install_credential_guard()
+
+    assert result == settings_path
+    settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert settings["hooks"]["PreToolUse"] == current
+
+
+@pytest.mark.unit
 def test_install_credential_guard_skip_on_corrupt_json(tmp_path: Path) -> None:
     """Skip gracefully if settings.json is corrupt."""
     from mureo.auth_setup import install_credential_guard

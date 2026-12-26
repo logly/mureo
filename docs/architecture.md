@@ -302,6 +302,8 @@ mureo/
 │   ├── upgrade_cmd.py       # mureo upgrade [--all] — upgrades mureo + plugins, re-deploys skills,
 │   │                        #   refreshes guard hooks and MCP registrations in a new interpreter
 │   ├── mcp_registration_refresh.py # Rewrites legacy `-m mureo.mcp` registrations (args only) per host
+│   ├── credential_guard_refresh.py # Rewrites installed guard hooks (only where one is not current);
+│   │                        #   called by upgrade_cmd and on every configure_cmd start
 │   ├── skill_status.py      # Deployed workflow skills current / stale / missing (#728), read by
 │   │                        #   upgrade_cmd and web/status_collector.py (#863)
 │   ├── byod_cmd.py          # mureo byod import / status / remove / clear (Bring Your Own Data)

@@ -120,13 +120,18 @@ class TestConfigureInteractiveUnchanged:
         assert mock_run.call_args.kwargs["timeout_seconds"] == 600.0
 
     @pytest.mark.parametrize("argv", [["configure"], ["configure", "--serve"]])
-    def test_stale_mcp_registrations_are_rewritten_before_the_server_starts(
+    def test_stale_installed_state_is_rewritten_before_the_server_starts(
         self, argv: list[str]
     ) -> None:
         """An install upgraded without ``mureo upgrade`` keeps the previous
-        release's MCP registrations until the configure command starts."""
+        release's credential-guard hooks and MCP registrations until the
+        configure command starts."""
         order: list[str] = []
         with (
+            patch(
+                "mureo.cli.configure_cmd.report_credential_guard_refresh",
+                side_effect=lambda: order.append("guard"),
+            ),
             patch(
                 "mureo.cli.configure_cmd.report_mcp_registration_refresh",
                 side_effect=lambda: order.append("refresh"),
@@ -138,7 +143,7 @@ class TestConfigureInteractiveUnchanged:
         ):
             result = CliRunner().invoke(_app(), argv)
         assert result.exit_code == 0
-        assert order == ["refresh", "serve"]
+        assert order == ["guard", "refresh", "serve"]
 
 
 @pytest.mark.unit

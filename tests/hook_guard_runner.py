@@ -3,12 +3,13 @@
 Claude Code / Codex run PreToolUse hook commands through a shell with the
 tool-call JSON on stdin.  The guard commands mureo installs have the shape::
 
-    python3 -c "<single-line python>" # [mureo-credential-guard]
+    python3 -ISc "<single-line python>" # [mureo-credential-guard]
 
-Re-running the embedded payload through ``sys.executable`` keeps these tests
-portable (no bash dependency on the Windows CI job) while exercising the
-exact code a shell would hand to ``python3 -c``.  ``extract_python_code``
-also asserts the payload is shell-safe: because the code sits inside double
+Re-running the embedded payload through ``sys.executable -I -S -c`` keeps
+these tests portable (no bash dependency on the Windows CI job) while
+exercising the exact code a shell would hand to ``python3 -ISc``, with the
+same options.  ``run_guard_bytes`` can drop them, see its docstring.
+``extract_python_code`` also asserts the payload is shell-safe: because the code sits inside double
 quotes on the command line, any ``"``, ``$``, backtick, backslash, or ``!``
 (history expansion) would change meaning under a POSIX shell.
 
@@ -30,12 +31,31 @@ import sys
 from pathlib import Path
 from typing import Any
 
-_COMMAND_RE = re.compile(r'^python3 -c "(?P<code>[^"]*)" # \[mureo-credential-guard\]$')
+from mureo.credential_guard import GUARD_LAUNCH
+
+_COMMAND_RE = re.compile(
+    r'^python3 -ISc "(?P<code>[^"]*)" # \[mureo-credential-guard\]$'
+)
 
 _SHELL_HAZARDS = ("$", "`", "\\", "\n", "!")
 
 BASH = shutil.which("bash")
 PYTHON3 = shutil.which("python3")
+
+# How the release before started the hook's interpreter, kept to build the
+# entries an earlier install left behind.
+_PREVIOUS_LAUNCH = "python3 -c"
+
+# The options the payload runners start ``sys.executable`` with: those of
+# ``GUARD_LAUNCH``.
+_ISOLATED_FLAGS = ("-I", "-S")
+
+
+def previous_launch_command(command: str) -> str:
+    """``command`` as the release before wrote it: same payload and tag,
+    started with ``python3 -c`` instead of ``GUARD_LAUNCH``."""
+    assert command.startswith(GUARD_LAUNCH + " "), command
+    return _PREVIOUS_LAUNCH + command[len(GUARD_LAUNCH) :]
 
 
 def extract_python_code(command: str) -> str:
@@ -67,7 +87,7 @@ def run_guard(
     payload = json.dumps({"tool_name": tool_name, "tool_input": tool_input})
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
     return subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, *_ISOLATED_FLAGS, "-c", code],
         input=payload,
         capture_output=True,
         text=True,
@@ -81,6 +101,8 @@ def run_guard_bytes(
     raw_stdin: bytes,
     home: Path,
     env_extra: dict[str, str] | None = None,
+    *,
+    isolated: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     """Run a guard command with ``raw_stdin`` sent byte for byte.
 
@@ -90,12 +112,18 @@ def run_guard_bytes(
     non-ASCII input has to send the bytes a host sends.  ``env_extra`` is how
     such a test pins the payload's stdin encoding to a code page.  The
     output is decoded here so the result reads like the other runners'.
+
+    ``isolated=False`` runs the payload without ``-I -S``: isolated mode
+    ignores ``PYTHONIOENCODING``, so it could not stand in for the console
+    code page a host's interpreter decodes text-mode stdin with, and a
+    code-page test would no longer check what it is about.
     """
     code = extract_python_code(command)
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
     env.update(env_extra or {})
+    flags = _ISOLATED_FLAGS if isolated else ()
     proc = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, *flags, "-c", code],
         input=raw_stdin,
         capture_output=True,
         env=env,
@@ -115,18 +143,22 @@ def run_guard_in_shell(
     home: Path,
     tool_name: str = "Bash",
     raw_stdin: str | None = None,
+    cwd: Path | None = None,
+    env_extra: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the guard command *as a shell runs it*: ``bash -c <command>``.
 
     ``run_guard`` above lifts the python payload out of the command and runs
-    it directly, which never exercises the ``python3 -c "..."`` wrapper.  The
-    quoting of that wrapper is a layer of its own: it is where a stray ``"``,
-    ``$``, backtick or ``!`` in the payload would change the program the
-    shell actually runs.  Tests that care about a quoting question must go
-    through here.
+    it directly, which never exercises the ``python3 -ISc "..."`` wrapper.
+    The quoting of that wrapper is a layer of its own: it is where a stray
+    ``"``, ``$``, backtick or ``!`` in the payload would change the program
+    the shell actually runs.  Tests that care about a quoting question must
+    go through here.
 
     ``raw_stdin`` sends bytes verbatim instead of a tool-call JSON, for the
-    malformed-input cases.
+    malformed-input cases.  ``cwd`` is the folder a host was opened in, which
+    it runs the hook from; ``env_extra`` adds variables to the hook's
+    environment.
     """
     assert BASH is not None and PYTHON3 is not None, "needs bash and python3"
     payload = (
@@ -135,12 +167,14 @@ def run_guard_in_shell(
         else json.dumps({"tool_name": tool_name, "tool_input": tool_input or {}})
     )
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
+    env.update(env_extra or {})
     return subprocess.run(
         [BASH, "-c", command],
         input=payload,
         capture_output=True,
         text=True,
         env=env,
+        cwd=cwd,
         timeout=30,
     )
 
