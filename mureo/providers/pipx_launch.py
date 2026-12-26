@@ -4,9 +4,10 @@ An AI host starts a stdio MCP server in the folder it was opened in. When
 that server is ``pipx run …``, pipx reads that folder: without ``--spec``,
 ``pipx run NAME`` runs a file called NAME found there instead of the
 package, and with ``--spec`` it still runs
-``__pypackages__/<X.Y>/lib/bin/<app>`` from there, starts the venv's Python
-there (which imports a ``sysconfig.py`` found there) and, with no cached
-venv, imports a ``json.py`` or a ``pip/`` package found there.
+``__pypackages__/<X.Y>/lib/bin/<app>`` from there, and depending on its
+version starts the venv's Python there (which imports a ``sysconfig.py``
+found there) and, with no cached venv, imports a ``json.py`` or a ``pip/``
+package found there.
 
 So the entry starts the interpreter mureo runs on, which changes to its own
 installation folder (``sys.prefix``) and only then starts pipx there.

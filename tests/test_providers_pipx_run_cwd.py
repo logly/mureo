@@ -120,6 +120,9 @@ def _pipx_home(root: Path) -> dict[str, str]:
         "HOME": str(root / "home"),
         "PIPX_HOME": str(root / "pipx-home"),
         "PIPX_BIN_DIR": str(root / "pipx-bin"),
+        # The uv backend of newer pipx reads other files than pip does;
+        # these tests are about the pip one.
+        "PIPX_DEFAULT_BACKEND": "pip",
     }
 
 
@@ -182,9 +185,9 @@ def test_spec_alone_still_runs_code_from_the_folder(
     tmp_path: Path, folder: Path
 ) -> None:
     """Why the entry also changes the working directory: ``--spec`` keeps
-    pipx from running the app file but not from reading the folder. pipx
-    runs the ``__pypackages__`` copy of the app, and with none there it
-    starts the venv's Python, which imports ``sysconfig.py``, in the folder."""
+    pipx from running the app file but not from reading the folder, where
+    it runs the ``__pypackages__`` copy of the app. (What else it reads
+    there, such as ``sysconfig.py``, differs between pipx versions.)"""
     wheel = _build_wheel(tmp_path)
     argv = _pipx("run", "--python", sys.executable, "--spec", str(wheel), _APP)
 
@@ -193,17 +196,6 @@ def test_spec_alone_still_runs_code_from_the_folder(
     ran = sorted(p.name for p in (tmp_path / "markers").iterdir())
     assert any(name.startswith("pypackages-") for name in ran), proc.stderr
     assert "app" not in ran
-
-    only_sysconfig = tmp_path / "only-sysconfig"
-    only_sysconfig.mkdir()
-    marker = tmp_path / "sysconfig-ran"
-    (only_sysconfig / "sysconfig.py").write_text(
-        _module_marker(marker, "sysconfig"), "utf-8"
-    )
-
-    proc = _start(argv, only_sysconfig, tmp_path)
-
-    assert marker.exists(), proc.stderr
 
 
 def test_the_provider_install_runs_nothing_from_the_current_folder(
