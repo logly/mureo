@@ -245,11 +245,9 @@ def test_setup_claude_code_runs_without_tty(
     assert settings_path.exists()
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
     hooks = settings.get("hooks", {}).get("PreToolUse", [])
-    assert any(
-        "[mureo-credential-guard]" in h.get("command", "")
-        for entry in hooks
-        for h in entry.get("hooks", [])
-    )
+    from mureo.credential_guard import is_guard_entry
+
+    assert any(is_guard_entry(entry) for entry in hooks)
     # Skills were copied — both operational (onboard, daily-check) and
     # foundation (_mureo-shared). Phase 3 retired the separate commands
     # directory; commands now live as skills.

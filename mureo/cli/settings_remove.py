@@ -36,7 +36,7 @@ from mureo.core.atomic_json import (
     atomic_write_json,
     load_existing_json,
 )
-from mureo.credential_guard import GUARD_TAG as _MUREO_HOOK_TAG
+from mureo.credential_guard import is_guard_hook
 
 logger = logging.getLogger(__name__)
 
@@ -138,13 +138,11 @@ def remove_mcp_config(*, settings_path: Path | None = None) -> RemoveResult:
 def _is_mureo_hook(hook_entry: Any) -> bool:
     """Return ``True`` if ``hook_entry`` is one of mureo's tagged hooks.
 
-    The tag must appear inside the ``command`` field — a coincidental
-    occurrence in any other field (``matcher`` etc.) is ignored.
+    Delegates to :func:`mureo.credential_guard.is_guard_hook`: the tag must
+    appear in the ``command`` string or in an ``args`` string — a
+    coincidental occurrence in any other field (``matcher`` etc.) is ignored.
     """
-    if not isinstance(hook_entry, dict):
-        return False
-    command = hook_entry.get("command")
-    return isinstance(command, str) and _MUREO_HOOK_TAG in command
+    return is_guard_hook(hook_entry)
 
 
 def _strip_mureo_hooks(
@@ -185,10 +183,10 @@ def _strip_mureo_hooks(
 def remove_credential_guard(*, settings_path: Path | None = None) -> RemoveResult:
     """Remove mureo's credential-guard hook entries from PreToolUse.
 
-    Only entries whose inner ``command`` field contains ``_MUREO_HOOK_TAG``
-    are removed. Unrelated PreToolUse hooks are preserved in their original
-    order, even ones whose ``matcher`` happens to coincidentally contain the
-    tag literal.
+    Only hooks carrying the guard tag in their ``command`` or ``args``
+    (:func:`mureo.credential_guard.is_guard_hook`) are removed. Unrelated
+    PreToolUse hooks are preserved in their original order, even ones whose
+    ``matcher`` happens to coincidentally contain the tag literal.
 
     Idempotent: a second call returns ``RemoveResult(changed=False)`` without
     rewriting the file.

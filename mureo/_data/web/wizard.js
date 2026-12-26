@@ -411,12 +411,12 @@
       const mark = installed ? "✓" : "✗";
       return '<span class="wizard-step-pill ' + cls + '">' + mark + " " + label + "</span>";
     }
-    // The credential-guard hook has no surface on Claude Desktop
-    // (install_auth_hook returns noop:unsupported_on_desktop there), so
-    // annotate the row when the chosen host is the Desktop app.
+    // No hook surface on Claude Desktop (noop:unsupported_on_desktop); Codex runs it once trusted.
     let authHookLabel = MUREO.t("wizard.basic.auth_hook");
     if (STATE.host === "claude-desktop") {
       authHookLabel += " " + MUREO.t("wizard.basic.auth_hook_desktop_na");
+    } else if (STATE.host === "codex") {
+      authHookLabel += " " + MUREO.t("wizard.basic.auth_hook_codex_trust");
     }
     // #222: a multi-account backend wires per-client `mureo-<slug>` entries
     // instead of the bare `mureo` MCP, so the registration pill must not

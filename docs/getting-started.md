@@ -250,7 +250,7 @@ mureo setup codex                   # wires the MCP server + credential-guard ho
 mureo configure                     # browser UI: OAuth + credentials (or do it all here by picking the "OpenAI Codex" host)
 ```
 
-Restart Codex — the CLI, IDE extension, and desktop app all share `~/.codex/config.toml`, so one setup covers all three. Then run a workflow ("run a daily check", or `$daily-check` via the `/skills` picker). The MCP server reads credentials from `~/.mureo/credentials.json` automatically.
+Restart Codex — the CLI, IDE extension, and desktop app all share `~/.codex/config.toml`, so one setup covers all three. Then open Codex, run `/hooks`, and trust the two mureo credential guard hooks: Codex runs a hook only after you trust it, and asks again whenever the hooks change (for example after `mureo upgrade`). Then run a workflow ("run a daily check", or `$daily-check` via the `/skills` picker). The MCP server reads credentials from `~/.mureo/credentials.json` automatically.
 
 ## Step 3 — Verify
 

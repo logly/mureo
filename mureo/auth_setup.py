@@ -50,6 +50,7 @@ from mureo.core.runtime_context import runtime_credentials_path
 # ``mureo.auth_setup._terminal_fd`` keep working now that the canonical
 # implementation lives in :mod:`mureo.core.terminal` (#227 follow-up).
 from mureo.core.terminal import terminal_fd as _terminal_fd
+from mureo.credential_guard import HOST_CLAUDE_CODE
 from mureo.fsutil import backup_file, file_lock, lock_path_for
 from mureo.google_ads.accounts import GoogleAdsAccountListError
 from mureo.launch_args import mcp_server_args
@@ -725,7 +726,7 @@ def install_credential_guard() -> Path | None:
     # Drop any previously installed mureo entries (tag-scoped), then append
     # the current templates. Identical content means nothing to do.
     kept = [e for e in pre_tool_use if not credential_guard.is_guard_entry(e)]
-    desired = kept + credential_guard.guard_entries(own_interpreter=True)
+    desired = kept + credential_guard.guard_entries(host=HOST_CLAUDE_CODE)
     if desired == pre_tool_use:
         logger.info("Credential guard already installed: %s", settings_path)
         return None

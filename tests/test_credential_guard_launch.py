@@ -93,13 +93,12 @@ def posix_host(monkeypatch: pytest.MonkeyPatch) -> None:
 class TestTheTwoForms:
     def test_portable_form_is_unchanged(self) -> None:
         assert credential_guard.guard_entries() == _portable_entries()
-        assert credential_guard.guard_entries(own_interpreter=False) == (
-            _portable_entries()
-        )
 
     @pytest.mark.usefixtures("posix_host")
     def test_own_interpreter_form_names_this_interpreter(self) -> None:
-        commands = _commands(credential_guard.guard_entries(own_interpreter=True))
+        commands = _commands(
+            credential_guard.guard_entries(host=credential_guard.HOST_CLAUDE_CODE)
+        )
         for command, code in zip(
             commands, (_PATH_GUARD_CODE, _BASH_GUARD_CODE), strict=True
         ):
@@ -110,34 +109,40 @@ class TestTheTwoForms:
 
     @pytest.mark.usefixtures("posix_host")
     def test_entry_builders_agree_with_the_command_builders(self) -> None:
-        assert credential_guard.path_guard_entry(own_interpreter=True)["hooks"][0][
+        host = credential_guard.HOST_CLAUDE_CODE
+        assert credential_guard.path_guard_entry(host=host)["hooks"][0][
             "command"
         ] == credential_guard.path_guard_command(own_interpreter=True)
-        assert credential_guard.bash_guard_entry(own_interpreter=True)["hooks"][0][
+        assert credential_guard.bash_guard_entry(host=host)["hooks"][0][
             "command"
         ] == credential_guard.bash_guard_command(own_interpreter=True)
 
-    def test_windows_gets_the_portable_form(
+    def test_windows_command_is_the_portable_line(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The shell line naming this interpreter is POSIX ``sh`` syntax, so
+        the command builders never produce it on Windows."""
         monkeypatch.setattr(credential_guard, "_ON_WINDOWS", True)
-        assert credential_guard.guard_entries(own_interpreter=True) == (
-            credential_guard.guard_entries()
+        assert credential_guard.path_guard_command(own_interpreter=True) == (
+            credential_guard.path_guard_command()
+        )
+        assert credential_guard.bash_guard_command(own_interpreter=True) == (
+            credential_guard.bash_guard_command()
         )
 
     @pytest.mark.usefixtures("posix_host")
-    def test_an_unknown_interpreter_gets_the_portable_form(
+    def test_an_unknown_interpreter_gets_the_portable_line(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(sys, "executable", "")
-        assert credential_guard.guard_entries(own_interpreter=True) == (
-            credential_guard.guard_entries()
-        )
+        assert _commands(
+            credential_guard.guard_entries(host=credential_guard.HOST_CLAUDE_CODE)
+        ) == _commands(credential_guard.guard_entries())
 
     @pytest.mark.usefixtures("posix_host")
     def test_own_interpreter_entries_are_fresh_copies(self) -> None:
-        first = credential_guard.guard_entries(own_interpreter=True)
-        second = credential_guard.guard_entries(own_interpreter=True)
+        first = credential_guard.guard_entries(host=credential_guard.HOST_CLAUDE_CODE)
+        second = credential_guard.guard_entries(host=credential_guard.HOST_CLAUDE_CODE)
         assert first == second
         assert first[0] is not second[0]
         assert first[0]["hooks"] is not second[0]["hooks"]
@@ -365,14 +370,21 @@ class TestInstallersWriteTheirHostsForm:
 
         assert result == tmp_path / ".claude" / "settings.json"
         entries = pre_tool_use(result)
-        assert entries == credential_guard.guard_entries(own_interpreter=True)
+        assert entries == credential_guard.guard_entries(
+            host=credential_guard.HOST_CLAUDE_CODE
+        )
         assert all(c.startswith("p=") for c in _commands(entries))
 
-    def test_codex_keeps_the_portable_form(self, tmp_path: Path) -> None:
+    def test_codex_gets_the_own_interpreter_form(self, tmp_path: Path) -> None:
+        """Codex hands the line to a POSIX shell off Windows too."""
         hooks_file = tmp_path / ".codex" / "hooks.json"
 
         assert install_codex_credential_guard(hooks_file) == hooks_file
-        assert pre_tool_use(hooks_file) == credential_guard.guard_entries()
+        entries = pre_tool_use(hooks_file)
+        assert entries == credential_guard.guard_entries(
+            host=credential_guard.HOST_CODEX
+        )
+        assert all(c.startswith("p=") for c in _commands(entries))
 
     def test_claude_code_rewrites_the_portable_form(self, tmp_path: Path) -> None:
         """A Claude Code file can hold the portable form (an earlier release wrote it);
@@ -389,5 +401,5 @@ class TestInstallersWriteTheirHostsForm:
 
         assert result == settings_path
         assert pre_tool_use(settings_path) == credential_guard.guard_entries(
-            own_interpreter=True
+            host=credential_guard.HOST_CLAUDE_CODE
         )

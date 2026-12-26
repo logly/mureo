@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 # Read through the module (not bound to names here) so monkeypatched
 # ``install_mcp_config`` / ``install_credential_guard`` are honoured at
 # call time.
-from mureo import auth_setup
+from mureo import auth_setup, credential_guard
 from mureo.cli.native_skills import install_native_skills, remove_native_skills
 from mureo.cli.settings_remove import (
     remove_credential_guard,
@@ -71,10 +71,11 @@ logger = logging.getLogger(__name__)
 
 # Host identifiers (mirrors ``host_paths.SUPPORTED_HOSTS``). ``host``
 # defaults to ``_HOST_CODE`` on every wrapper so existing callers and
-# tests keep the exact pre-change Claude Code behaviour.
-_HOST_CODE = "claude-code"
+# tests keep the exact pre-change Claude Code behaviour. The two hosts that
+# get credential-guard hooks take their names from ``mureo.credential_guard``.
+_HOST_CODE = credential_guard.HOST_CLAUDE_CODE
 _HOST_DESKTOP = "claude-desktop"
-_HOST_CODEX = "codex"
+_HOST_CODEX = credential_guard.HOST_CODEX
 
 # Official MCP provider IDs that ``clear_all_setup`` will try to remove if
 # they are present in ``settings.json``. Listed explicitly (rather than

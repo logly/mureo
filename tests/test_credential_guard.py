@@ -719,10 +719,13 @@ class TestThePayloadFitsAndParses:
 
     # cmd.exe caps a command line at 8,191 characters; the wrapper around the
     # payload spends a few dozen, so the whole command is held under this with
-    # room to spare.  What is measured is the portable form, the one a Windows
-    # host gets: the form that names mureo's own interpreter is longer, and is
-    # only written where the line goes to a POSIX shell.
+    # room to spare.  What is measured is the portable form, the line written
+    # wherever mureo's own interpreter is unknown.  The form that names it on
+    # macOS and Linux is longer and goes to a POSIX shell.  On Windows Claude
+    # Code starts the interpreter with no shell, and Codex gets a PowerShell
+    # line, held under the process command-line limit of 32,767 characters.
     _MAX = 8150
+    _MAX_POWERSHELL = 30000
 
     def _codes(self) -> list[str]:
         from mureo._credential_guard.bash_guard import _BASH_GUARD_CODE
@@ -734,6 +737,16 @@ class TestThePayloadFitsAndParses:
         for command in (_bash_guard_command(), _path_guard_command()):
             assert len(command) <= self._MAX, len(command)
 
+    def test_each_powershell_line_is_within_its_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from mureo import credential_guard
+
+        monkeypatch.setattr(sys, "executable", "C:\\Program Files\\Python\\python.exe")
+        for code in self._codes():
+            line = credential_guard._powershell_guard_command(code)
+            assert len(line) < self._MAX_POWERSHELL, len(line)
+
     def test_each_payload_parses_on_the_oldest_supported_python(self) -> None:
         import ast
 
@@ -742,7 +755,10 @@ class TestThePayloadFitsAndParses:
 
     def test_no_payload_carries_a_shell_hazard(self) -> None:
         """Inside double quotes a shell acts on these; the payload may hold
-        none of them, so each special character arrives via ``chr()``."""
+        none of them, so each special character arrives via ``chr()``.  It is
+        also pure ASCII, so none of the curly quotes PowerShell reads as
+        quotes can appear in it either."""
         for code in self._codes():
+            assert code.isascii()
             for hazard in ('"', "$", chr(92), "!", "`", chr(10)):
                 assert hazard not in code, hazard

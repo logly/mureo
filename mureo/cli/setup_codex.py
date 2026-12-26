@@ -3,7 +3,8 @@
 Layers installed, mirroring the Claude Code setup:
 
 1. MCP server config in ``~/.codex/config.toml`` (append-only tagged block)
-2. Credential guard PreToolUse hooks in ``~/.codex/hooks.json``
+2. Credential guard PreToolUse hooks in ``~/.codex/hooks.json`` (Codex runs
+   them only once the user has trusted them, see ``CODEX_HOOK_TRUST_NOTICE``)
 3. Workflow commands as Codex skills at ``~/.codex/skills/<command>/SKILL.md``
    (skills are what current Codex CLI surfaces; it no longer reads custom
    prompts). Invoked via ``$<command>`` or the ``/skills`` picker.
@@ -90,6 +91,16 @@ def _atomic_write_text(path: Path, content: str) -> None:
 _MCP_TAG = "[mureo-mcp-config]"
 _GUARD_TAG = credential_guard.GUARD_TAG
 
+# Codex runs a hook from hooks.json only once the user has trusted it, and
+# records that trust against the hook's definition, so a hook mureo writes or
+# rewrites does not run in Codex until it is trusted. mureo cannot read that
+# state, so every place that writes the guard for Codex prints this.
+CODEX_HOOK_TRUST_NOTICE = (
+    "Codex runs a hook only after you trust it: open Codex, run /hooks, and "
+    "trust the two mureo credential guard hooks. Until then the guard does "
+    "not run in Codex, and Codex asks again whenever the hooks change."
+)
+
 # Use the interpreter running `mureo setup codex` (sys.executable), the env
 # where mureo IS installed — a bare "python" resolves to a system Python that
 # may not have mureo installed (or not exist at all on modern macOS/Linux that
@@ -110,12 +121,12 @@ def _credential_guard_hooks() -> list[dict[str, Any]]:
 
     The payloads are the Claude Code install's — the templates live in
     :mod:`mureo.credential_guard` so a blocking-behavior fix can never
-    again land on one host and miss the other (#393). The launch differs:
-    these keep the portable ``python3 -ISc`` form, because Codex's hook
-    runner is not documented to pass the line to a POSIX shell, which the
-    form naming mureo's own interpreter needs.
+    again land on one host and miss the other (#393). The launch is
+    Codex's: on macOS and Linux the same line naming mureo's interpreter
+    that Claude Code gets, since Codex also hands it to a POSIX shell, and
+    on Windows a PowerShell line, the shell Codex uses there.
     """
-    return credential_guard.guard_entries()
+    return credential_guard.guard_entries(host=credential_guard.HOST_CODEX)
 
 
 # ---------------------------------------------------------------------------
@@ -238,7 +249,7 @@ def remove_codex_credential_guard(hooks_file: Path | None = None) -> Path | None
     """Drop the mureo-tagged PreToolUse hooks from ``~/.codex/hooks.json``.
 
     The inverse of :func:`install_codex_credential_guard`: removes only the
-    entries whose command carries the ``[mureo-credential-guard]`` tag from
+    entries whose hook carries the ``[mureo-credential-guard]`` tag from
     the nested ``hooks.PreToolUse`` list and preserves every other hook.
     Returns the path when something was removed, or ``None`` when the file
     is absent/unparseable or no tagged entry was present (idempotent).

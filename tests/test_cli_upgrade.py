@@ -944,8 +944,10 @@ def test_refresh_credential_guard_writes_the_templates_on_disk(
     from mureo.cli import upgrade_cmd
 
     on_disk = {
-        "claude": credential_guard.guard_entries(own_interpreter=True),
-        "codex": credential_guard.guard_entries(),
+        "claude": credential_guard.guard_entries(
+            host=credential_guard.HOST_CLAUDE_CODE
+        ),
+        "codex": credential_guard.guard_entries(host=credential_guard.HOST_CODEX),
     }
     monkeypatch.setattr(
         "mureo.credential_guard.guard_entries", lambda **_: [_IN_MEMORY_GUARD]
@@ -1022,11 +1024,11 @@ def test_refresh_credential_guard_ignores_modules_in_the_working_directory(
     assert not marker.exists()
     assert pre_tool_use(settings) == [
         _FOREIGN_HOOK,
-        *credential_guard.guard_entries(own_interpreter=True),
+        *credential_guard.guard_entries(host=credential_guard.HOST_CLAUDE_CODE),
     ]
     assert pre_tool_use(hooks_file) == [
         _FOREIGN_HOOK,
-        *credential_guard.guard_entries(),
+        *credential_guard.guard_entries(host=credential_guard.HOST_CODEX),
     ]
 
 

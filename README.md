@@ -127,7 +127,7 @@ The presence of `~/.mureo/byod/manifest.json` is the switch — imported platfor
 | Claude Code | `mureo setup claude-code` | MCP server + credential guard + workflow skills |
 | Claude Desktop (Chat / Cowork) | `mureo install-desktop` | Then connect the workspace folder in Cowork |
 | Cursor | `mureo setup cursor` | MCP tools only (no workflow skills) |
-| Codex CLI | `mureo setup codex` | Full parity — skills land in `~/.codex/skills/`, invoke with `$daily-check` |
+| Codex CLI | `mureo setup codex` | Full parity — skills land in `~/.codex/skills/`, invoke with `$daily-check`; trust the credential guard hooks with `/hooks` in Codex |
 | Gemini CLI | `mureo setup gemini` | Extension manifest; no PreToolUse hooks |
 | Any MCP client / CI | Docker | **[Docker guide →](docs/docker.md)** |
 

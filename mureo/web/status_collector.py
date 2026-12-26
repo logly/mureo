@@ -25,7 +25,7 @@ from mureo.auth import _coerce_never_expires
 from mureo.cli.skill_status import detect_workflow_skills
 from mureo.core import clock
 from mureo.core.ga4_adc import ga4_section_usable
-from mureo.credential_guard import is_guard_entry
+from mureo.credential_guard import HOST_CODEX, is_guard_entry
 from mureo.web._helpers import read_json_safe
 from mureo.web.codex_mcp import installed_codex_server_ids, read_codex_server_env
 from mureo.web.env_var_writer import allowed_env_var_names, get_env_var_target
@@ -33,7 +33,7 @@ from mureo.web.host_paths import HostPaths, get_host_paths
 from mureo.web.setup_state import SetupParts
 
 _HOST_DESKTOP = "claude-desktop"
-_HOST_CODEX = "codex"
+_HOST_CODEX = HOST_CODEX
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -453,7 +453,8 @@ def _detect_auth_hook(host: str, settings_path: Path) -> bool:
 
     Identified with :func:`mureo.credential_guard.is_guard_entry` — the same
     predicate the installer and the remover use. It is scoped to the entry's
-    inner ``command`` field, so a user's own hook is never claimed as ours, and
+    inner hooks (their ``command`` or ``args``), so a user's own hook is never
+    claimed as ours, and
     there is only ever one definition of "is this our guard" to keep correct.
 
     The path comes from ``settings_path``, never from a separately-threaded

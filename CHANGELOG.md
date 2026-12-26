@@ -1,3 +1,17 @@
+## [Unreleased]
+
+### Fixed
+
+- **The credential-guard hooks in Codex on macOS and Linux no longer depend on which `python3` Codex finds.** Codex hands a hook to a POSIX shell there, as Claude Code does, so the Codex hooks (`~/.codex/hooks.json`) now name the interpreter mureo is installed under, fall back to `python3` on PATH only when that interpreter's file is gone or not executable, and block the call with a message on stderr (exit 2) when the interpreter cannot run the payload. Before, a Codex hook whose `python3` could not run ended without a decision and Codex let the call through.
+- **On Windows the credential-guard hooks no longer need `python3` to be a command.** In Claude Code each hook starts the interpreter mureo is installed under directly, with no shell (`"command": "<python>", "args": ["-ISc", "<payload>", "[mureo-credential-guard]"]`), so it runs the same whether Claude Code would have used Git Bash or PowerShell. This hook needs Claude Code 2.1.139 or newer (the release that added `args` on command hooks), and its `onFailure` takes effect from Claude Code 2.1.295; an older Claude Code does not run the hook as written. In Codex each hook is a PowerShell line that runs that interpreter and exits 2 with a message on stderr when it cannot.
+
+### Changed
+
+- **The Claude Code credential-guard hooks carry `"onFailure": "block"`**, so Claude Code blocks the call when the hook cannot start or times out, rather than letting it through. A Claude Code release that does not know the key ignores it. The portable `python3` line written on Windows when mureo cannot tell its own interpreter does not carry it, as `python3` is often not a command there. The Codex hooks do not carry it either: Codex records trust against a hook's definition and its releases differ in whether they read the key, so the key could change the trusted definition when Codex alone is updated; a Codex hook naming mureo's interpreter blocks through exit 2 instead.
+- **Installed hooks are rewritten to the new forms** by `mureo upgrade` and at every start of `mureo configure`, in `~/.claude/settings.json` and `~/.codex/hooks.json`.
+- **Codex needs the hooks trusted.** Codex runs a hook only after you trust it (open Codex, run `/hooks`, trust the two mureo credential guard hooks), and asks again whenever a hook changes, including after the rewrite above. Until then the guard does not run in Codex. `mureo setup codex` and the rewrite of the Codex file print this reminder, and the configure UI notes it on the credential-guard row when the host is Codex.
+- **Remove the guard before uninstalling mureo.** The hooks name mureo's interpreter, so once it is gone the hosts block the guarded tools (file tools and Bash): on Windows in Codex, and in Claude Code 2.1.295 or newer; on macOS and Linux when no working `python3` is on PATH for the fallback. Remove the hooks with **Remove auth hook** on the credential-guard row of the **Setup** tab in `mureo configure` (once per host), or delete the `[mureo-credential-guard]` entries from `~/.claude/settings.json` and `~/.codex/hooks.json` by hand. See "Maintenance Commands" in `docs/cli.md`.
+
 ## [0.56.9] - 2026-12-26
 
 ### Security

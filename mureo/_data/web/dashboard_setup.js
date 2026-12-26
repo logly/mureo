@@ -366,14 +366,14 @@
       const onDisk = installed || stale;
       const labelSpan = document.createElement("span");
       let labelText = MUREO.t(row.labelKey);
-      // The credential-guard hook has no surface on Claude Desktop, so
-      // annotate it inline rather than implying it can be installed.
-      const hookUnsupported =
-        row.key === "auth_hook" &&
-        status &&
-        status.host === "claude-desktop";
+      // The credential-guard hook has no surface on Claude Desktop, so annotate
+      // it inline rather than implying it can be installed; Codex runs it once trusted.
+      const hookHost = row.key === "auth_hook" && status ? status.host : "";
+      const hookUnsupported = hookHost === "claude-desktop";
       if (hookUnsupported) {
         labelText += " " + MUREO.t("wizard.basic.auth_hook_desktop_na");
+      } else if (hookHost === "codex") {
+        labelText += " " + MUREO.t("wizard.basic.auth_hook_codex_trust");
       }
       labelSpan.appendChild(statusMark(installed));
       labelSpan.appendChild(document.createTextNode(" " + labelText));
