@@ -434,6 +434,7 @@ def test_codex_command_with_unicode_escapes_is_this_interpreter(
     [
         ('"a\\u5409b"', "a\u5409b"),
         ('"\\U0001F600"', "\U0001f600"),
+        ('"a\\bb\\fc"', "a\bb\fc"),
         # An escaped backslash followed by ``u``: a Windows path, not an escape.
         ('"C:\\\\users\\\\u1234"', "C:\\users\\u1234"),
         # Not valid TOML escapes: kept as written.

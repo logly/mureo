@@ -52,6 +52,7 @@ records where they are.
 from __future__ import annotations
 
 import logging
+import shutil
 import subprocess  # noqa: S404 - only for TimeoutExpired
 import sys
 from dataclasses import dataclass, replace
@@ -171,10 +172,17 @@ def _refresh_claude_code() -> ActionResult:
 
 @dataclass
 class _ClaudeCli:
-    """Whether this run still calls the ``claude`` CLI; the first call that
-    runs out of time clears it, so the next provider goes to the file."""
+    """Whether this run calls the ``claude`` CLI, and why not when it does
+    not: it is not installed, or a call ran out of time (which clears it, so
+    the next provider goes to the file)."""
 
-    usable: bool = True
+    usable: bool
+    skipped_because: str = "not installed"
+
+    @classmethod
+    def found(cls) -> _ClaudeCli:
+        """The CLI the provider install's writer would run, as it looks it up."""
+        return cls(usable=shutil.which("claude") is not None)
 
 
 def _cli_write(
@@ -186,7 +194,7 @@ def _cli_write(
             spec, extra_env=extra_env, timeout=_CLAUDE_CLI_TIMEOUT_S
         )
     except subprocess.TimeoutExpired:
-        cli.usable = False
+        cli.usable, cli.skipped_because = False, "a call ran out of time"
         return "TimeoutExpired"
     except _CLAUDE_WRITE_ERRORS as exc:
         return type(exc).__name__
@@ -245,16 +253,22 @@ def _refresh_provider_claude_code(server_id: str, cli: _ClaudeCli) -> ActionResu
             _file_write(spec, config_path, extra_env)
     if _holds(config_path, spec, extra_env):
         return _UPDATED
+    if not ran:
+        why = f"the claude CLI was not run ({cli.skipped_because})"
+    elif cli_failure:
+        why = f"the claude CLI failed ({cli_failure})"
+    else:
+        why = "the claude CLI returned without writing it"
     logger.info(
-        "Claude Code %s registration: writing the file directly (claude CLI: %s)",
-        server_id,
-        cli_failure or ("returned" if ran else "not run after a timeout"),
+        "Claude Code %s registration: %s; writing the file directly", server_id, why
     )
     write_failure = _file_write(spec, config_path, extra_env)
     if _holds(config_path, spec, extra_env):
         return _UPDATED
     logger.info(
-        "Claude Code %s registration not written (%s)", server_id, write_failure
+        "Claude Code %s registration: the direct write failed (%s)",
+        server_id,
+        write_failure or "file still differs",
     )
     return ActionResult.failed("register_failed", write_failure or cli_failure)
 
@@ -385,7 +399,7 @@ def refresh_provider_registrations(
     files, as there. An interrupt still propagates.
     """
     resolved = Path.home() if home is None else home
-    cli = _ClaudeCli()
+    cli = _ClaudeCli.found()
     claude_code = auth_setup.claude_user_config_path()
     desktop = resolve_desktop_config_path(resolved)
     codex = resolve_codex_config_path(resolved)
@@ -442,17 +456,23 @@ def _registrations(server_ids: list[str]) -> str:
 
 
 def _provider_remedy(host: str, server_ids: list[str]) -> str:
-    """What the entries still do, and the supported way to register them again."""
+    """What an entry left as it was does, and how to put it right by hand.
+
+    The same for every host and reason: the entry may still be there or may
+    be gone (Claude Code), and the host's own install path refuses the same
+    files the refresh could not edit, so the remedy is the entry to write.
+    """
     one = len(server_ids) == 1
-    subject, start, them = ("it", "starts", "it") if one else ("they", "start", "them")
-    if host == HOST_CLAUDE_CODE:
-        commands = " and ".join(f"`mureo providers add {sid}`" for sid in server_ids)
-        how = f"with {commands}"
-    else:
-        how = "from `mureo configure`"
+    it, its, starts = ("it", "its", "starts") if one else ("they", "their", "start")
+    commands = " and ".join(
+        f"`mureo providers add {sid} --dry-run`" for sid in server_ids
+    )
+    prints = "prints" if one else "print"
+    providers = "provider" if one else "providers"
     return (
-        f"{subject} still {start} pipx in the folder {host} is opened in. "
-        f"Re-register {them} {how}."
+        f"if {it} {'is' if one else 'are'} still there, {it} {starts} pipx in "
+        f"the folder {host} is opened in. Set {its} `command` and `args` to "
+        f"the ones {commands} {prints}, or add the {providers} again."
     )
 
 

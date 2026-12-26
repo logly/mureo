@@ -380,6 +380,10 @@ def test_codex_pipx_block_that_cannot_be_edited_safely_is_reported(
             "".join(f"# {line}\n" for line in _GA4_UNTAGGED.splitlines()),
             id="commented-out",
         ),
+        pytest.param(
+            _GA4_UNTAGGED.replace(_toml_str(PYTHON), '"/opt/py\\bthon"'),
+            id="interpreter-with-a-control-escape",
+        ),
     ],
 )
 def test_codex_other_spellings_are_left_without_a_message(
@@ -459,8 +463,10 @@ def test_report_prints_one_line_per_host_and_reason(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Updated ids share one line per host; failures share one stderr line
-    per host and reason. A remedy never asks the operator to remove an
-    entry: it names what the entry still does and how to register it again."""
+    per host and reason. The remedy is the same for every host: it never
+    asks the operator to remove an entry, holds whether or not the entry is
+    still there, and names the entry to write rather than an install path
+    that refuses the same file."""
     denied = ActionResult.failed("internal_error", "PermissionError")
     monkeypatch.setattr(
         refresh_mod,
@@ -482,17 +488,24 @@ def test_report_prints_one_line_per_host_and_reason(
     assert captured.err.splitlines() == [
         "Could not update the google-ads-official, ga4-official MCP "
         "registrations for Claude Desktop (internal_error: PermissionError); "
-        "they still start pipx in the folder Claude Desktop is opened in. "
-        "Re-register them from `mureo configure`.",
+        "if they are still there, they start pipx in the folder Claude "
+        "Desktop is opened in. Set their `command` and `args` to the ones "
+        "`mureo providers add google-ads-official --dry-run` and "
+        "`mureo providers add ga4-official --dry-run` print, or add the "
+        "providers again.",
         "Could not update the ga4-official MCP registration for Codex "
-        "(config_conflict); it still starts pipx in the folder Codex is "
-        "opened in. Re-register it from `mureo configure`.",
+        "(config_conflict); if it is still there, it starts pipx in the "
+        "folder Codex is opened in. Set its `command` and `args` to the ones "
+        "`mureo providers add ga4-official --dry-run` prints, or add the "
+        "provider again.",
     ]
 
 
-def test_report_names_the_cli_command_for_claude_code(
+def test_report_holds_for_an_entry_left_absent_on_claude_code(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """``register_failed`` means the file does not hold the new entry; the
+    CLI may have removed the old one, so the line does not claim it is there."""
     failed = ActionResult.failed("register_failed", "PermissionError")
     monkeypatch.setattr(
         refresh_mod,
@@ -505,9 +518,11 @@ def test_report_names_the_cli_command_for_claude_code(
     assert capsys.readouterr().err == (
         "Could not update the google-ads-official, ga4-official MCP "
         "registrations for Claude Code (register_failed: PermissionError); "
-        "they still start pipx in the folder Claude Code is opened in. "
-        "Re-register them with `mureo providers add google-ads-official` and "
-        "`mureo providers add ga4-official`.\n"
+        "if they are still there, they start pipx in the folder Claude Code "
+        "is opened in. Set their `command` and `args` to the ones "
+        "`mureo providers add google-ads-official --dry-run` and "
+        "`mureo providers add ga4-official --dry-run` print, or add the "
+        "providers again.\n"
     )
 
 

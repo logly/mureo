@@ -144,20 +144,37 @@ def test_a_type_the_cli_adds_is_not_a_difference(
     assert "directly" not in caplog.text
 
 
+_CLI_FAILED = "the claude CLI failed ({})"
+_CLI_RETURNED = "the claude CLI returned without writing it"
+
 _ENDS_WRITTEN = [
     pytest.param(_FAILS, _DONE, ["remove", "add-json"], None, id="remove-fails"),
     pytest.param(
-        _DONE, _FAILS, ["remove", "add-json"], "ConfigWriteError", id="add-fails"
+        _DONE,
+        _FAILS,
+        ["remove", "add-json"],
+        _CLI_FAILED.format("ConfigWriteError"),
+        id="add-fails",
     ),
     pytest.param(
-        _DONE, _HANGS, ["remove", "add-json"], "TimeoutExpired", id="add-hangs"
+        _DONE,
+        _HANGS,
+        ["remove", "add-json"],
+        _CLI_FAILED.format("TimeoutExpired"),
+        id="add-hangs",
     ),
-    pytest.param(_HANGS, _DONE, ["remove"], "TimeoutExpired", id="remove-hangs"),
     pytest.param(
-        _DONE, _IDLE, ["remove", "add-json"], "returned", id="add-writes-nothing"
+        _HANGS,
+        _DONE,
+        ["remove"],
+        _CLI_FAILED.format("TimeoutExpired"),
+        id="remove-hangs",
     ),
     pytest.param(
-        _IDLE, _IDLE, ["remove", "add-json"], "returned", id="cli-does-nothing"
+        _DONE, _IDLE, ["remove", "add-json"], _CLI_RETURNED, id="add-writes-nothing"
+    ),
+    pytest.param(
+        _IDLE, _IDLE, ["remove", "add-json"], _CLI_RETURNED, id="cli-does-nothing"
     ),
 ]
 
@@ -185,7 +202,7 @@ def test_the_file_holds_the_entry_whatever_the_cli_does(
     if logged is None:
         assert "directly" not in caplog.text
     else:
-        assert f"claude CLI: {logged}" in caplog.text
+        assert logged in caplog.text
     _no_secret_logged(caplog, ENV)
 
 
@@ -224,7 +241,31 @@ def test_register_failed_only_when_the_file_write_fails_too(
 
     assert result == ActionResult.failed("register_failed", "PermissionError")
     assert GA4 not in _servers(path)
+    assert _CLI_FAILED.format("ConfigWriteError") in caplog.text
+    assert "the direct write failed (PermissionError)" in caplog.text
     _no_secret_logged(caplog, ENV)
+
+
+def test_without_the_cli_the_log_names_the_direct_write(
+    home: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """With no ``claude`` installed the file is the only path tried, and a
+    failure there is not reported as the CLI's."""
+    path = claude_code_path(home)
+    write_json(path, provider_config(GA4, provider_entry(GA4)))
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(refresh_mod.config_writer, "atomic_write_json", refuse)
+
+    with caplog.at_level(logging.DEBUG):
+        result = refresh_provider_registrations(home)[HOST_CLAUDE_CODE][GA4]
+
+    assert result == ActionResult.failed("register_failed", "PermissionError")
+    assert "the claude CLI was not run (not installed)" in caplog.text
+    assert "the direct write failed (PermissionError)" in caplog.text
+    assert "the claude CLI failed" not in caplog.text
 
 
 def test_an_interrupt_puts_the_entry_back_and_propagates(
