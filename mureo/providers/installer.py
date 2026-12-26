@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess  # module-level so tests can patch installer.subprocess.run
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -98,6 +99,11 @@ def _spawn(argv: list[str]) -> InstallResult:
         check=False,
         capture_output=True,
         text=True,
+        # pipx starts Python in its working directory to build the venv and
+        # run pip there, with that folder first on the import path, so a
+        # ``pip/`` or ``sysconfig.py`` in the folder mureo was started from
+        # would run. mureo's installation folder is not the operator's.
+        cwd=sys.prefix,
     )
     return InstallResult(
         returncode=completed.returncode,

@@ -124,8 +124,8 @@ class TestConfigureInteractiveUnchanged:
         self, argv: list[str]
     ) -> None:
         """An install upgraded without ``mureo upgrade`` keeps the previous
-        release's credential-guard hooks and MCP registrations until the
-        configure command starts."""
+        release's credential-guard hooks and MCP registrations (the mureo
+        entry and the provider entries) until the configure command starts."""
         order: list[str] = []
         with (
             patch(
@@ -137,13 +137,17 @@ class TestConfigureInteractiveUnchanged:
                 side_effect=lambda: order.append("refresh"),
             ),
             patch(
+                "mureo.cli.configure_cmd.report_provider_registration_refresh",
+                side_effect=lambda: order.append("providers"),
+            ),
+            patch(
                 "mureo.cli.configure_cmd.run_configure_wizard",
                 side_effect=lambda **_: order.append("serve") or False,
             ),
         ):
             result = CliRunner().invoke(_app(), argv)
         assert result.exit_code == 0
-        assert order == ["guard", "refresh", "serve"]
+        assert order == ["guard", "refresh", "providers", "serve"]
 
 
 @pytest.mark.unit

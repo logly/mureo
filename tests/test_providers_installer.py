@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import subprocess
+import sys
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -202,6 +203,23 @@ def test_run_install_does_not_pass_env_kwarg() -> None:
         "subprocess.run was called with env=..., risking credential leakage "
         "if call args are ever logged. Inherit parent env instead."
     )
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("_resolved_on_path")
+def test_run_install_runs_in_the_installation_folder() -> None:
+    """pipx starts Python in its working directory to build the venv and
+    run pip, with that folder first on the import path; the operator's
+    current folder is not where it should look."""
+    spec = _make_spec()
+    with patch("mureo.providers.installer.subprocess.run") as mock_run:
+        mock_run.return_value = subprocess.CompletedProcess(
+            args=spec.install_argv, returncode=0, stdout="", stderr=""
+        )
+        installer.run_install(spec)
+
+    _, kwargs = mock_run.call_args
+    assert kwargs["cwd"] == sys.prefix
 
 
 @pytest.mark.unit

@@ -1091,50 +1091,50 @@ def test_refresh_credential_guard_is_the_name_released_programs_call() -> None:
     assert "_refresh_credential_guard()" in upgrade_cmd._REFRESH_PROGRAM
 
 
-def test_refresh_credential_guard_runs_both_refreshes(
+#: Each post-upgrade refresh of ``upgrade_cmd`` and the label a test records.
+_REFRESHES = {
+    "report_credential_guard_refresh": "hooks",
+    "report_mcp_registration_refresh": "mcp",
+    "report_provider_registration_refresh": "providers",
+}
+
+
+def _record_refreshes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    from mureo.cli import upgrade_cmd
+
+    calls: list[str] = []
+    for name, label in _REFRESHES.items():
+        monkeypatch.setattr(upgrade_cmd, name, lambda label=label: calls.append(label))
+    return calls
+
+
+def test_refresh_credential_guard_runs_every_refresh(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from mureo.cli import upgrade_cmd
 
-    calls: list[str] = []
-    monkeypatch.setattr(
-        upgrade_cmd, "report_credential_guard_refresh", lambda: calls.append("hooks")
-    )
-    monkeypatch.setattr(
-        upgrade_cmd, "report_mcp_registration_refresh", lambda: calls.append("mcp")
-    )
+    calls = _record_refreshes(monkeypatch)
 
     upgrade_cmd._refresh_credential_guard()
 
-    assert calls == ["hooks", "mcp"]
+    assert calls == ["hooks", "mcp", "providers"]
 
 
-@pytest.mark.parametrize(
-    "failing", ["report_credential_guard_refresh", "report_mcp_registration_refresh"]
-)
-def test_a_failing_refresh_does_not_skip_the_other(
+@pytest.mark.parametrize("failing", list(_REFRESHES))
+def test_a_failing_refresh_does_not_skip_the_others(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failing: str
 ) -> None:
     from mureo.cli import upgrade_cmd
 
-    calls: list[str] = []
-
     def _boom() -> None:
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(
-        upgrade_cmd, "report_credential_guard_refresh", lambda: calls.append("hooks")
-    )
-    monkeypatch.setattr(
-        upgrade_cmd, "report_mcp_registration_refresh", lambda: calls.append("mcp")
-    )
+    calls = _record_refreshes(monkeypatch)
     monkeypatch.setattr(upgrade_cmd, failing, _boom)
 
     upgrade_cmd._refresh_installed_state()
 
-    assert calls == (
-        ["mcp"] if failing == "report_credential_guard_refresh" else ["hooks"]
-    )
+    assert calls == [label for name, label in _REFRESHES.items() if name != failing]
     assert "Post-upgrade refresh step failed (RuntimeError)" in capsys.readouterr().err
 
 
@@ -1161,6 +1161,37 @@ def test_new_interpreter_rewrites_a_legacy_registration(
     assert data["mcpServers"]["mureo"] == {**entry, "args": mcp_server_args()}
     out = capfd.readouterr().out
     assert "Updated the mureo MCP registration for Gemini CLI." in out
+
+
+def test_new_interpreter_rewrites_a_released_provider_registration(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """The same path for a provider entry: the GA4 registration a release
+    wrote gets this release's command and args, and nothing else changes."""
+    from pathlib import Path
+
+    from mureo.cli import upgrade_cmd
+    from mureo.providers.pipx_launch import pipx_run_entry
+    from mureo.web.desktop_mcp import resolve_desktop_config_path
+
+    config = resolve_desktop_config_path(Path.home())
+    config.parent.mkdir(parents=True)
+    entry = {
+        "command": "pipx",
+        "args": ["run", "--python", "/opt/py/bin/python3", "analytics-mcp"],
+        "env": {"GOOGLE_PROJECT_ID": "p"},
+    }
+    config.write_text(json.dumps({"mcpServers": {"ga4-official": entry}}), "utf-8")
+
+    upgrade_cmd._refresh_in_new_interpreter()
+
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert data["mcpServers"]["ga4-official"] == {
+        **entry,
+        **pipx_run_entry("/opt/py/bin/python3", "analytics-mcp", "analytics-mcp"),
+    }
+    out = capfd.readouterr().out
+    assert "Updated the ga4-official MCP registration for Claude Desktop." in out
 
 
 def test_post_upgrade_refresh_includes_credential_guard(

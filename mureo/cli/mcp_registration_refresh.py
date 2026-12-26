@@ -24,6 +24,26 @@ The rule is the same for every host:
 - only ``args`` changes: ``command``, ``type``, ``env`` and every key or
   line the operator added stay as they are.
 
+Official provider entries get the same treatment from
+:func:`refresh_provider_registrations`, run right after it. Earlier releases
+registered the pipx providers (``google-ads-official``,
+``ga4-official``) with ``command`` ``pipx``, which the host starts in the
+folder it was opened in, where pipx runs and imports files it finds there
+(see :mod:`mureo.providers.pipx_launch`). The rule mirrors the one above:
+
+- only the entries named like a pipx provider, on each host the provider
+  install writes them to (Claude Code, Claude Desktop, Codex), through that
+  install's writer for Claude Code;
+- only when one is exactly a form a release wrote
+  (:meth:`mureo.providers.pipx_launch.PipxApp.released_python`);
+- only ``command`` and ``args`` change, to this release's form for the
+  interpreter the entry already names: ``type``, ``env`` and every other key
+  or line stay as they are (Claude Code's writer adds ``"type": "stdio"``
+  when it is missing);
+- a host config that cannot be read at all is left to the ``mureo`` entry
+  refresh, which reports it; a Codex block that cannot be edited is
+  reported only when it starts ``pipx``.
+
 Each host is refreshed on its own, and a fault in one never stops the
 others. Project-scope ``.mcp.json`` files are not searched for: nothing
 records where they are.
@@ -32,7 +52,10 @@ records where they are.
 from __future__ import annotations
 
 import logging
+import subprocess  # noqa: S404 - only for TimeoutExpired
 import sys
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -40,14 +63,21 @@ import typer
 
 from mureo import auth_setup
 from mureo.cli import setup_gemini
-from mureo.core.atomic_json import atomic_write_json, load_existing_json
+from mureo.core.atomic_json import (
+    ConfigWriteError,
+    atomic_write_json,
+    load_existing_json,
+)
 from mureo.launch_args import is_stale_mcp_server_args, mcp_server_args
+from mureo.providers import config_writer
+from mureo.providers.catalog import PIPX_APPS, get_provider
 from mureo.web.action_result import ERROR_STATUS, ActionResult
 from mureo.web.codex_mcp import (
     CodexConfigConflictError,
-    read_mureo_launch_codex,
+    read_codex_server_command,
+    read_codex_server_launch,
     resolve_codex_config_path,
-    set_mureo_args_codex,
+    set_codex_server_launch,
 )
 from mureo.web.desktop_mcp import (
     install_desktop_server_block,
@@ -55,19 +85,42 @@ from mureo.web.desktop_mcp import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
+
+    from mureo.providers.catalog import ProviderSpec
+
+    #: Turns a host's entry into the entry to write, or the host's result.
+    Rewrite = Callable[[object], dict[str, Any] | ActionResult]
 
 logger = logging.getLogger(__name__)
 
 #: The server id every host registers mureo under.
 _SERVER_ID: Final = "mureo"
 
+#: Upper bound, in seconds, for each ``claude mcp`` call of the provider
+#: refresh. It runs on every start of ``mureo configure``, which must not
+#: wait on a CLI that does not answer; ``claude mcp add-json`` writes a file
+#: and answers within a second or two when it works. Each rewrite makes two
+#: calls (``remove``, ``add-json``), so the refresh blocks at most
+#: 2 x this x the number of pipx providers (60 s for two) when every call
+#: answers just in time. The first call that runs out of time costs this
+#: once: the rest of the run writes the file without the CLI.
+_CLAUDE_CLI_TIMEOUT_S: Final = 15.0
+
+#: What a write of the Claude Code entry may raise that the refresh records
+#: and recovers from by checking the file (a ``TypeError`` comes from an
+#: ``env`` value that is not a string).
+_CLAUDE_WRITE_ERRORS: Final = (ConfigWriteError, OSError, ValueError, TypeError)
+
+#: What reading a host config raises when it cannot be read at all.
+_UNREADABLE_ERRORS: Final = (ConfigWriteError, OSError, UnicodeDecodeError)
+
 HOST_CLAUDE_CODE: Final = "Claude Code"
 HOST_CLAUDE_DESKTOP: Final = "Claude Desktop"
 HOST_CODEX: Final = "Codex"
 HOST_GEMINI: Final = "Gemini CLI"
 
-#: Nothing to rewrite: no file, no ``mureo`` entry, or args that stay.
+#: Nothing to rewrite: no file, no entry, or args that stay.
 _NOOP: Final = ActionResult(status="noop")
 _UPDATED: Final = ActionResult(status="ok")
 
@@ -82,10 +135,19 @@ def _rewritten(entry: object) -> dict[str, Any] | ActionResult:
     return {**entry, "args": mcp_server_args()}
 
 
-def _servers_entry(config: object) -> object:
-    """``config["mcpServers"]["mureo"]``, or ``None`` when either is missing."""
+def _rewritten_provider(server_id: str, entry: object) -> dict[str, Any] | ActionResult:
+    """``entry`` in this release's form, or ``noop`` for any other form."""
+    app = PIPX_APPS[server_id]
+    python = app.released_python(entry)
+    if python is None or not isinstance(entry, dict):
+        return _NOOP
+    return {**entry, **app.entry(python)}
+
+
+def _servers_entry(config: object, server_id: str = _SERVER_ID) -> object:
+    """``config["mcpServers"][server_id]``, or ``None`` when either is missing."""
     servers = config.get("mcpServers") if isinstance(config, dict) else None
-    return servers.get(_SERVER_ID) if isinstance(servers, dict) else None
+    return servers.get(server_id) if isinstance(servers, dict) else None
 
 
 def _refresh_claude_code() -> ActionResult:
@@ -107,23 +169,132 @@ def _refresh_claude_code() -> ActionResult:
     return _UPDATED
 
 
-def _refresh_claude_desktop(home: Path) -> ActionResult:
-    config_path = resolve_desktop_config_path(home)
-    entry = _rewritten(_servers_entry(load_existing_json(config_path)))
+@dataclass
+class _ClaudeCli:
+    """Whether this run still calls the ``claude`` CLI; the first call that
+    runs out of time clears it, so the next provider goes to the file."""
+
+    usable: bool = True
+
+
+def _cli_write(
+    spec: ProviderSpec, extra_env: Mapping[str, str] | None, cli: _ClaudeCli
+) -> str | None:
+    """Write through the ``claude`` CLI; the name of what stopped it, or ``None``."""
+    try:
+        config_writer.add_provider_to_claude_settings(
+            spec, extra_env=extra_env, timeout=_CLAUDE_CLI_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired:
+        cli.usable = False
+        return "TimeoutExpired"
+    except _CLAUDE_WRITE_ERRORS as exc:
+        return type(exc).__name__
+    return None
+
+
+def _file_write(
+    spec: ProviderSpec, config_path: Path, extra_env: Mapping[str, str] | None
+) -> str | None:
+    """Merge the entry into the file; the name of what stopped it, or ``None``."""
+    try:
+        config_writer.add_provider_to_claude_settings(
+            spec, settings_path=config_path, extra_env=extra_env
+        )
+    except _CLAUDE_WRITE_ERRORS as exc:
+        return type(exc).__name__
+    return None
+
+
+def _holds(
+    config_path: Path, spec: ProviderSpec, extra_env: Mapping[str, str] | None
+) -> bool:
+    """Whether the file holds the entry the writer writes for ``spec``."""
+    found = _servers_entry(load_existing_json(config_path), spec.id)
+    return config_writer.is_current_claude_entry(spec, found, extra_env=extra_env)
+
+
+def _refresh_provider_claude_code(server_id: str, cli: _ClaudeCli) -> ActionResult:
+    """User scope: the root ``mcpServers.<server_id>`` of ``~/.claude.json``.
+
+    Written through the provider install's own writer, so the ``claude`` CLI
+    does the write when it is installed and has not run out of time in this
+    run. The CLI removes the entry before it adds the new one, and may fail,
+    hang or exit 0 without writing, so the file decides the result: when it
+    does not hold the new entry afterwards, the entry is merged into the file
+    directly, and ``register_failed`` means that write failed too. On an
+    interrupt the entry is put back before it propagates. The entry's
+    ``env`` is passed again so the writer can redact those values from an
+    error message (merging it into itself changes nothing); the log names
+    exception types only, as a timeout's text holds the whole command line.
+    """
+    config_path = auth_setup.claude_user_config_path()
+    found = _servers_entry(load_existing_json(config_path), server_id)
+    entry = _rewritten_provider(server_id, found)
     if isinstance(entry, ActionResult):
         return entry
-    install_desktop_server_block(config_path, _SERVER_ID, entry)
+    env = entry.get("env")
+    extra_env = env if isinstance(env, dict) else None
+    spec = replace(get_provider(server_id), mcp_server_config=entry)
+    ran, finished = cli.usable, False
+    try:
+        cli_failure = _cli_write(spec, extra_env, cli) if ran else None
+        finished = True
+    finally:
+        if not finished:
+            _file_write(spec, config_path, extra_env)
+    if _holds(config_path, spec, extra_env):
+        return _UPDATED
+    logger.info(
+        "Claude Code %s registration: writing the file directly (claude CLI: %s)",
+        server_id,
+        cli_failure or ("returned" if ran else "not run after a timeout"),
+    )
+    write_failure = _file_write(spec, config_path, extra_env)
+    if _holds(config_path, spec, extra_env):
+        return _UPDATED
+    logger.info(
+        "Claude Code %s registration not written (%s)", server_id, write_failure
+    )
+    return ActionResult.failed("register_failed", write_failure or cli_failure)
+
+
+def _refresh_claude_desktop(
+    home: Path, server_id: str = _SERVER_ID, rewrite: Rewrite = _rewritten
+) -> ActionResult:
+    config_path = resolve_desktop_config_path(home)
+    entry = rewrite(_servers_entry(load_existing_json(config_path), server_id))
+    if isinstance(entry, ActionResult):
+        return entry
+    install_desktop_server_block(config_path, server_id, entry)
     return _UPDATED
 
 
-def _refresh_codex(home: Path) -> ActionResult:
-    """``[mcp_servers.mureo]`` in ``~/.codex/config.toml``: one line changes."""
+def _refresh_provider_codex(home: Path, server_id: str) -> ActionResult:
+    """:func:`_refresh_codex` for a provider; a block it refuses is reported
+    only when it starts ``pipx``, as anything else is no form a release wrote.
+    """
+    result = _refresh_codex(home, server_id, partial(_rewritten_provider, server_id))
+    if result.code != "config_conflict":
+        return result
+    command = read_codex_server_command(resolve_codex_config_path(home), server_id)
+    return result if command == "pipx" else _NOOP
+
+
+def _refresh_codex(
+    home: Path, server_id: str = _SERVER_ID, rewrite: Rewrite = _rewritten
+) -> ActionResult:
+    """``[mcp_servers.<server_id>]`` in ``~/.codex/config.toml``.
+
+    Only the lines whose value changes are rewritten: ``args`` for the
+    ``mureo`` entry, ``command`` and ``args`` for a provider entry.
+    """
     config_path = resolve_codex_config_path(home)
     try:
-        entry = _rewritten(read_mureo_launch_codex(config_path))
+        entry = rewrite(read_codex_server_launch(config_path, server_id))
         if isinstance(entry, ActionResult):
             return entry
-        set_mureo_args_codex(config_path, entry["args"])
+        set_codex_server_launch(config_path, server_id, entry["command"], entry["args"])
     except CodexConfigConflictError:
         logger.info("Codex MCP registration refresh refused", exc_info=True)
         return ActionResult.failed("config_conflict")
@@ -181,6 +352,70 @@ def refresh_mcp_registrations(home: Path | None = None) -> dict[str, ActionResul
     return {host: _refresh_host(host, refresh) for host, refresh in hosts}
 
 
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def _refresh_provider_host(
+    host: str, read: Callable[[], object], refresh: Callable[[str], ActionResult]
+) -> dict[str, ActionResult]:
+    """Every pipx provider on ``host``; ``noop`` when ``read`` cannot read
+    its config, which the ``mureo`` entry refresh run right before reports."""
+    try:
+        read()
+    except _UNREADABLE_ERRORS as exc:
+        logger.info("%s config not read (%s)", host, type(exc).__name__)
+        return dict.fromkeys(PIPX_APPS, _NOOP)
+    return {sid: _refresh_host(host, partial(refresh, sid)) for sid in PIPX_APPS}
+
+
+def refresh_provider_registrations(
+    home: Path | None = None,
+) -> dict[str, dict[str, ActionResult]]:
+    """Rewrite each host's pipx provider entries a release wrote; never raises.
+
+    Keyed by host label, then by provider id (every pipx provider, in
+    catalog order). The results are those of :func:`refresh_mcp_registrations`:
+    ``ok`` (rewritten), ``noop`` (no file, no entry, any other form, or a
+    config that cannot be read, which that refresh reports), and the error
+    results ``config_conflict`` (a Codex block that starts ``pipx`` and
+    cannot be edited safely), ``internal_error`` and ``register_failed``
+    (Claude Code's file does not hold the new entry after the ``claude`` CLI
+    and a direct write). ``home`` locates the Claude Desktop and Codex
+    files, as there. An interrupt still propagates.
+    """
+    resolved = Path.home() if home is None else home
+    cli = _ClaudeCli()
+    claude_code = auth_setup.claude_user_config_path()
+    desktop = resolve_desktop_config_path(resolved)
+    codex = resolve_codex_config_path(resolved)
+    hosts: tuple[
+        tuple[str, Callable[[], object], Callable[[str], ActionResult]], ...
+    ] = (
+        (
+            HOST_CLAUDE_CODE,
+            partial(load_existing_json, claude_code),
+            lambda sid: _refresh_provider_claude_code(sid, cli),
+        ),
+        (
+            HOST_CLAUDE_DESKTOP,
+            partial(load_existing_json, desktop),
+            lambda sid: _refresh_claude_desktop(
+                resolved, sid, partial(_rewritten_provider, sid)
+            ),
+        ),
+        (
+            HOST_CODEX,
+            partial(_read_text, codex),
+            partial(_refresh_provider_codex, resolved),
+        ),
+    )
+    return {
+        host: _refresh_provider_host(host, read, refresh)
+        for host, read, refresh in hosts
+    }
+
+
 def report_mcp_registration_refresh(home: Path | None = None) -> None:
     """Run :func:`refresh_mcp_registrations` and print what it did.
 
@@ -201,11 +436,57 @@ def report_mcp_registration_refresh(home: Path | None = None) -> None:
             )
 
 
+def _registrations(server_ids: list[str]) -> str:
+    noun = "registration" if len(server_ids) == 1 else "registrations"
+    return f"{', '.join(server_ids)} MCP {noun}"
+
+
+def _provider_remedy(host: str, server_ids: list[str]) -> str:
+    """What the entries still do, and the supported way to register them again."""
+    one = len(server_ids) == 1
+    subject, start, them = ("it", "starts", "it") if one else ("they", "start", "them")
+    if host == HOST_CLAUDE_CODE:
+        commands = " and ".join(f"`mureo providers add {sid}`" for sid in server_ids)
+        how = f"with {commands}"
+    else:
+        how = "from `mureo configure`"
+    return (
+        f"{subject} still {start} pipx in the folder {host} is opened in. "
+        f"Re-register {them} {how}."
+    )
+
+
+def report_provider_registration_refresh(home: Path | None = None) -> None:
+    """Run :func:`refresh_provider_registrations` and print what it did.
+
+    Per host, one line naming the entries it rewrote and one stderr line per
+    reason it could not rewrite some, so a file that cannot be read is
+    reported once, not once per provider. Never raises.
+    """
+    for host, results in refresh_provider_registrations(home).items():
+        updated = [sid for sid, result in results.items() if result.status == "ok"]
+        if updated:
+            typer.echo(f"Updated the {_registrations(updated)} for {host}.")
+        failures: dict[tuple[str | None, str | None], list[str]] = {}
+        for sid, result in results.items():
+            if result.status == ERROR_STATUS:
+                failures.setdefault((result.code, result.detail), []).append(sid)
+        for (code, detail), sids in failures.items():
+            reason = ": ".join(p for p in (code, detail) if p)
+            typer.echo(
+                f"Could not update the {_registrations(sids)} for {host} "
+                f"({reason}); {_provider_remedy(host, sids)}",
+                err=True,
+            )
+
+
 __all__ = [
     "HOST_CLAUDE_CODE",
     "HOST_CLAUDE_DESKTOP",
     "HOST_CODEX",
     "HOST_GEMINI",
     "refresh_mcp_registrations",
+    "refresh_provider_registrations",
     "report_mcp_registration_refresh",
+    "report_provider_registration_refresh",
 ]

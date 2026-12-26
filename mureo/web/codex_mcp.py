@@ -38,7 +38,8 @@ hold keys, comments and sub-tables the renderer cannot express. A write
 first checks that every line is a kind :mod:`mureo.web.codex_table` can
 classify ("plain") and that no header of the id sits outside it, then
 changes only the lines it needs: an env toggle adds, replaces or deletes one
-key line, an ``args`` update replaces the ``args`` line, a removal deletes
+key line, a launch update replaces the ``command`` and ``args`` lines
+whose values change (of a tagged region too), a removal deletes
 the table, and a provider install replaces the table with a tagged region
 only when that loses nothing. An env toggle leaves the table untagged.
 
@@ -99,12 +100,13 @@ __all__ = [
     "install_codex_server_block",
     "installed_codex_server_ids",
     "is_codex_server_installed",
+    "read_codex_server_command",
     "read_codex_server_env",
-    "read_mureo_launch_codex",
+    "read_codex_server_launch",
     "remove_codex_mcp_block",
     "remove_codex_server_block",
     "resolve_codex_config_path",
-    "set_mureo_args_codex",
+    "set_codex_server_launch",
     "set_mureo_disable_env_codex",
     "unset_mureo_disable_env_codex",
 ]
@@ -621,49 +623,51 @@ def unset_mureo_disable_env_codex(config_path: Path, env_var: str) -> bool:
 
 
 def _launch_block(
-    config_path: Path, text: str
+    config_path: Path, text: str, server_id: str
 ) -> tuple[tuple[int, int], list[str]] | None:
-    """Span and lines of the mureo block for an ``args`` edit, or ``None``.
+    """Span and lines of a server's block for a launch edit, or ``None``.
 
     A tagged region (of either writer) and an untagged table alike: the edit
-    changes one line, so every other byte is kept whoever wrote the block.
-    Raises :class:`CodexConfigConflictError` for a block that is not plain,
-    or a duplicate or split table, or whose ``args`` line is not one string
-    array.
+    changes only the ``command`` and ``args`` lines, so every other byte is
+    kept whoever wrote the block. Raises :class:`CodexConfigConflictError`
+    for a block that is not plain, a duplicate or split table, or an
+    ``args`` line that is not one string array.
     """
-    span = _region_span(text, _MUREO_SERVER_ID)
-    if span is not None and _duplicate_block_present(text, _MUREO_SERVER_ID):
-        raise _unsafe_error(config_path, _MUREO_SERVER_ID)
-    span = span or _plain_span(text, _MUREO_SERVER_ID, config_path)
+    span = _region_span(text, server_id)
+    if span is not None and _duplicate_block_present(text, server_id):
+        raise _unsafe_error(config_path, server_id)
+    span = span or _plain_span(text, server_id, config_path)
     if span is None:
         return None
     block = text[span[0] : span[1]]
     lines = block.splitlines(keepends=True)
-    args = main_key_line(lines, _MUREO_SERVER_ID, "args")
-    if not is_plain_block(block, _MUREO_SERVER_ID) or (
+    args = main_key_line(lines, server_id, "args")
+    if not is_plain_block(block, server_id) or (
         args is not None and _ARGS_ONLY_RE.match(lines[args].strip()) is None
     ):
-        raise _unsafe_error(config_path, _MUREO_SERVER_ID)
+        raise _unsafe_error(config_path, server_id)
     return span, lines
 
 
-def read_mureo_launch_codex(config_path: Path) -> dict[str, Any] | None:
-    """``{"command", "args"}`` of ``[mcp_servers.mureo]``, ``None`` if absent.
+def read_codex_server_launch(
+    config_path: Path, server_id: str
+) -> dict[str, Any] | None:
+    """``{"command", "args"}`` of ``[mcp_servers.<server_id>]``, ``None`` if absent.
 
-    Read under the checks :func:`set_mureo_args_codex` writes under, and
+    Read under the checks :func:`set_codex_server_launch` writes under, and
     raises like it. A missing or unreadable value reads as ``None``.
     """
-    text = _read_for_write(config_path, _MUREO_SERVER_ID)
-    block = _launch_block(config_path, text)
+    text = _read_for_write(config_path, server_id)
+    block = _launch_block(config_path, text, server_id)
     if block is None:
         return None
     lines = block[1]
     found: dict[str, Any] = {"command": None, "args": None}
-    command = main_key_line(lines, _MUREO_SERVER_ID, "command")
+    command = main_key_line(lines, server_id, "command")
     cmd = COMMAND_RE.match(lines[command].strip()) if command is not None else None
     if cmd:
         found["command"] = toml_string_value(cmd.group("val"))
-    args = main_key_line(lines, _MUREO_SERVER_ID, "args")
+    args = main_key_line(lines, server_id, "args")
     arr = _ARGS_RE.match(lines[args].strip()) if args is not None else None
     if arr:
         items = _ITEM_RE.findall(arr.group("body"))
@@ -671,33 +675,49 @@ def read_mureo_launch_codex(config_path: Path) -> dict[str, Any] | None:
     return found
 
 
-def set_mureo_args_codex(config_path: Path, args: list[str]) -> bool:
-    """Replace only the ``args`` line of ``[mcp_servers.mureo]``.
+def _with_value(old: str, key: str, value: str) -> str:
+    """``old`` with its value replaced, keeping indentation and line ending."""
+    body = old.rstrip("\r\n")
+    indent = body[: len(body) - len(body.lstrip())]
+    return f"{indent}{key} = {value}{old[len(body):]}"
 
-    Every other line of the file is kept as it is, and so are the line's
-    indentation and the file's line endings (a file that mixes LF and CRLF
-    comes back with CRLF). ``False`` when there is no block or ``args`` line, or
-    it already holds ``args``. Raises :class:`CodexConfigConflictError`,
-    writing nothing, like :func:`read_mureo_launch_codex`.
+
+def set_codex_server_launch(
+    config_path: Path, server_id: str, command: str, args: list[str]
+) -> bool:
+    """Set the ``command`` and ``args`` lines of ``[mcp_servers.<server_id>]``.
+
+    A line is replaced only when its value differs (so a ``command`` that
+    stays keeps its spelling), and every other line of the file is kept as
+    it is, and so are the lines' indentation and the file's line endings (a
+    file that mixes LF and CRLF comes back with CRLF). ``False`` when there
+    is no block, either line is missing, the ``command`` line is not
+    ``command = <one string>`` (one with a trailing comment included), or
+    nothing changes. Raises
+    :class:`CodexConfigConflictError`, writing nothing, like
+    :func:`read_codex_server_launch`.
     """
-    text = _read_for_write(config_path, _MUREO_SERVER_ID)
-    block = _launch_block(config_path, text)
+    text = _read_for_write(config_path, server_id)
+    block = _launch_block(config_path, text, server_id)
     if block is None:
         return False
     span, lines = block
-    index = main_key_line(lines, _MUREO_SERVER_ID, "args")
-    if index is None:
+    cmd_index = main_key_line(lines, server_id, "command")
+    args_index = main_key_line(lines, server_id, "args")
+    if cmd_index is None or args_index is None:
         return False
-    old = lines[index]
-    body = old.rstrip("\r\n")
-    indent = body[: len(body) - len(body.lstrip())]
-    new = f"{indent}args = {_toml_str_array(args)}{old[len(body):]}"
-    if new == old:
+    cmd = COMMAND_RE.match(lines[cmd_index].strip())
+    if cmd is None:
         return False
-    edited = "".join([*lines[:index], new, *lines[index + 1 :]])
+    edited = list(lines)
+    if toml_string_value(cmd.group("val")) != command:
+        edited[cmd_index] = _with_value(lines[cmd_index], "command", _toml_str(command))
+    edited[args_index] = _with_value(lines[args_index], "args", _toml_str_array(args))
+    if edited == lines:
+        return False
     _atomic_write_text(
         config_path,
-        text[: span[0]] + edited + text[span[1] :],
+        text[: span[0]] + "".join(edited) + text[span[1] :],
         newline=_newline_of(config_path),
     )
     return True
@@ -756,12 +776,24 @@ def read_codex_server_env(config_path: Path, server_id: str) -> dict[str, str]:
     ``[mcp_servers.<id>.env]`` sub-table is read; an inline
     ``env = { … }`` reads as ``{}``.
     """
+    parsed = _parsed_block(config_path, server_id)
+    return dict(parsed["env"]) if parsed else {}
+
+
+def read_codex_server_command(config_path: Path, server_id: str) -> str | None:
+    """The ``command`` of a provider's block, read as tolerantly as its env
+    (``None`` without a block or a ``command = <one string>`` line), so a
+    caller can tell what a block :func:`read_codex_server_launch` refuses
+    starts."""
+    parsed = _parsed_block(config_path, server_id)
+    return (parsed["command"] or None) if parsed else None
+
+
+def _parsed_block(config_path: Path, server_id: str) -> dict[str, Any] | None:
+    """:func:`_parse_region` of the server's block, ``None`` if unreadable or absent."""
     try:
         text = config_path.read_text(encoding="utf-8")
     except OSError:
-        return {}
+        return None
     span = _block_span(text, server_id)
-    if span is None:
-        return {}
-    env = _parse_region(text[span[0] : span[1]], server_id)["env"]
-    return dict(env)
+    return None if span is None else _parse_region(text[span[0] : span[1]], server_id)

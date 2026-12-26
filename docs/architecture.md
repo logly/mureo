@@ -302,6 +302,7 @@ mureo/
 │   ├── upgrade_cmd.py       # mureo upgrade [--all] — upgrades mureo + plugins, re-deploys skills,
 │   │                        #   refreshes guard hooks and MCP registrations in a new interpreter
 │   ├── mcp_registration_refresh.py # Rewrites legacy `-m mureo.mcp` registrations (args only) per host
+│   │                        #   and the pipx provider entries releases wrote (command + args only)
 │   ├── credential_guard_refresh.py # Rewrites installed guard hooks (only where one is not current);
 │   │                        #   called by upgrade_cmd and on every configure_cmd start
 │   ├── skill_status.py      # Deployed workflow skills current / stale / missing (#728), read by
@@ -427,6 +428,11 @@ mureo/
 │                            #   context.monthly_budget reads it at top level; strategy_gate
 │                            #   re-exports its public names (#879).
 ├── providers/              # Official-MCP provider catalog (Google Ads / Meta / GA4 install kits)
+│                            #   pipx_launch.py builds the pipx providers' entry (the interpreter
+│                            #   changes to sys.prefix, then starts pipx) and recognises the forms
+│                            #   earlier releases wrote, for the registration refresh.
+│                            #   installer.py runs `pipx install` / `npm` from sys.prefix, not
+│                            #   the folder mureo was started in.
 │                            #   credential_env.py resolves the env a provider reads from the
 │                            #   credential store and gates the native disable on it; both
 │                            #   `mureo providers add` and the configure UI install use it (#945).

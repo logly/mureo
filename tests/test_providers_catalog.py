@@ -232,3 +232,48 @@ def test_coexists_with_mureo_platform_correctly_set() -> None:
 
     tiktok = get_provider("tiktok-ads-official")
     assert tiktok.coexists_with_mureo_platform is None
+
+
+@pytest.mark.unit
+def test_no_catalog_entry_starts_pipx_directly() -> None:
+    """pipx reads the folder it is started in, and a host starts a server in
+    the folder it was opened in, so no entry may have ``pipx`` as its
+    command; a provider added later goes through ``pipx_run_entry``."""
+    from mureo.providers.catalog import CATALOG
+
+    for spec in CATALOG:
+        assert spec.mcp_server_config.get("command") != "pipx", spec.id
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("provider_id", "spec", "app"),
+    [
+        (
+            "google-ads-official",
+            "git+https://github.com/googleads/google-ads-mcp.git",
+            "google-ads-mcp",
+        ),
+        ("ga4-official", "analytics-mcp", "analytics-mcp"),
+    ],
+)
+def test_pipx_providers_are_built_by_pipx_run_entry(
+    provider_id: str, spec: str, app: str
+) -> None:
+    import json
+    import sys
+
+    from mureo.providers.catalog import PIPX_APPS, get_provider
+    from mureo.providers.pipx_launch import pipx_run_entry
+
+    config = get_provider(provider_id).mcp_server_config
+    on_disk = json.loads(json.dumps(dict(config)))
+    assert on_disk == pipx_run_entry(sys.executable, spec, app)
+    assert on_disk == PIPX_APPS[provider_id].entry(sys.executable)
+
+
+@pytest.mark.unit
+def test_pipx_apps_cover_every_pipx_provider() -> None:
+    from mureo.providers.catalog import CATALOG, PIPX_APPS
+
+    assert set(PIPX_APPS) == {s.id for s in CATALOG if s.install_kind == "pipx"}
