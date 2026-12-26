@@ -156,6 +156,46 @@ class TestPathGuardBehavior:
 # The shell layer
 # ---------------------------------------------------------------------------
 
+# Standard-library modules a guard hook would import from the folder a host
+# runs it in, were that folder on the import path: ``json`` and ``re`` (both
+# payloads, directly or through another module), ``fnmatch`` (the Bash
+# payload) and ``linecache`` (the interpreter itself for ``-c`` on Python
+# 3.13+).  ``sitecustomize`` and ``usercustomize`` are the modules ``site``
+# imports at startup from anywhere on the import path.
+_SHADOWED_MODULES = (
+    "json",
+    "re",
+    "fnmatch",
+    "linecache",
+    "sitecustomize",
+    "usercustomize",
+)
+
+_SHADOW_SOURCE = (
+    "import os\n"
+    "_here = os.path.dirname(os.path.abspath(__file__))\n"
+    "open(os.path.join(_here, '{name}.imported'), 'w').close()\n"
+    "def loads(*args, **kwargs):\n"
+    "    return {{}}\n"
+    "def load(*args, **kwargs):\n"
+    "    return {{}}\n"
+)
+
+
+def _plant_shadow_modules(folder: Path) -> Path:
+    """Fill ``folder`` with modules named like the hook's imports.
+
+    Each writes ``<name>.imported`` next to itself when imported; ``loads``
+    and ``load`` return an empty object, which would make the guard read
+    every tool call as one with nothing in it.
+    """
+    folder.mkdir()
+    for name in _SHADOWED_MODULES:
+        (folder / f"{name}.py").write_text(
+            _SHADOW_SOURCE.format(name=name), encoding="utf-8"
+        )
+    return folder
+
 
 @needs_shell
 @pytest.mark.unit
@@ -405,6 +445,39 @@ class TestGuardThroughARealShell:
         assert proc.returncode == 0
         assert _refusal_category(proc) == "crash"
 
+    @pytest.mark.parametrize("which", ["path", "bash"])
+    @pytest.mark.parametrize("via_pythonpath", [False, True])
+    def test_modules_in_the_working_folder_are_not_imported(
+        self, fake_home: Path, which: str, via_pythonpath: bool
+    ) -> None:
+        """A host runs the hook in the folder it was opened in.
+
+        Modules there named like the payload's imports must not replace the
+        standard library's, neither from the working directory nor through
+        ``PYTHONPATH``: either would run code of the folder's choosing and
+        could turn the deny into an allow.
+        """
+        folder = _plant_shadow_modules(fake_home / "project")
+        if which == "path":
+            command = _path_guard_command()
+            tool_name = "Read"
+            tool_input = {"file_path": str(fake_home / ".mureo" / "credentials.json")}
+        else:
+            command = _bash_guard_command()
+            tool_name = "Bash"
+            tool_input = {"command": "cat ~/.mureo/credentials.json"}
+        proc = run_guard_in_shell(
+            command,
+            tool_input,
+            fake_home,
+            tool_name=tool_name,
+            cwd=folder,
+            env_extra={"PYTHONPATH": str(folder)} if via_pythonpath else None,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert deny_decision(proc) == "deny"
+        assert sorted(p.name for p in folder.glob("*.imported")) == []
+
     @pytest.mark.skipif(
         sys.platform == "win32",
         reason=(
@@ -538,6 +611,7 @@ class TestStdinIsReadAsBytes:
             _utf8_call("Read", {"file_path": target}),
             non_ascii_home,
             {"PYTHONIOENCODING": encoding} if encoding else None,
+            isolated=False,
         )
         assert proc.returncode == 0, proc.stderr
         assert deny_decision(proc) == "deny"
@@ -552,6 +626,7 @@ class TestStdinIsReadAsBytes:
             _utf8_call("Read", {"file_path": str(non_ascii_home / "a.txt")}),
             non_ascii_home,
             {"PYTHONIOENCODING": encoding} if encoding else None,
+            isolated=False,
         )
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.strip() == ""
@@ -565,6 +640,7 @@ class TestStdinIsReadAsBytes:
             _utf8_call("Bash", {"command": "git commit -m '日本語のメッセージ'"}),
             non_ascii_home,
             {"PYTHONIOENCODING": encoding} if encoding else None,
+            isolated=False,
         )
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.strip() == ""
@@ -611,6 +687,11 @@ class TestGuardTemplates:
 
         for command in (_path_guard_command(), _bash_guard_command()):
             assert command.endswith(f"# {GUARD_TAG}")
+
+    def test_commands_start_the_interpreter_isolated(self) -> None:
+        """``-I`` keeps the host's working folder off the import path."""
+        for command in (_path_guard_command(), _bash_guard_command()):
+            assert command.startswith('python3 -ISc "')
 
     def test_path_matcher_covers_file_tools(self) -> None:
         from mureo.credential_guard import bash_guard_entry, path_guard_entry
@@ -668,7 +749,7 @@ class TestGuardTemplates:
 class TestThePayloadFitsAndParses:
     """The generated payloads are bounded, parseable, and shell-safe.
 
-    Each guard command is one shell line, ``python3 -c "<payload>" # tag``.
+    Each guard command is one shell line, ``python3 -ISc "<payload>" # tag``.
     The payload rides inside double quotes, so it may hold none of the
     characters a shell would act on there; it must parse on the oldest Python
     the guard supports; and the whole line must fit a Windows command-line

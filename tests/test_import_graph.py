@@ -636,7 +636,7 @@ _WEB_LEAVES_ALONE = (
     "import mureo.web.codex_mcp, mureo.web.codex_table\n"
     "import mureo.web.desktop_mcp, mureo.web.action_result\n"
     "import mureo.cli.skill_status, mureo.cli.upgrade_cmd, mureo.cli.setup_codex\n"
-    "import mureo.cli.mcp_registration_refresh\n"
+    "import mureo.cli.mcp_registration_refresh, mureo.cli.credential_guard_refresh\n"
     f"print(json.dumps(sorted(m for m in {_WEB_SERVER_MODULES!r}"
     " if m in sys.modules)))\n"
 )

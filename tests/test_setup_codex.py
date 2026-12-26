@@ -249,6 +249,39 @@ class TestInstallCodexCredentialGuard:
         assert "permissionDecision" in flat
         assert flat.count("[mureo-credential-guard]") == 2
 
+    def test_replaces_the_non_isolated_launch(self, home: Path) -> None:
+        """An entry with the current payload behind ``python3 -c`` is not
+        current: that launch puts the host's working folder first on the
+        import path."""
+        from mureo import credential_guard
+        from tests.hook_guard_runner import previous_launch_command
+
+        current = credential_guard.guard_entries()
+        previous = [
+            {
+                "matcher": entry["matcher"],
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": previous_launch_command(
+                            entry["hooks"][0]["command"]
+                        ),
+                    }
+                ],
+            }
+            for entry in current
+        ]
+        assert previous != current
+        hooks_file = home / ".codex" / "hooks.json"
+        hooks_file.parent.mkdir(parents=True)
+        hooks_file.write_text(
+            json.dumps({"hooks": {"PreToolUse": previous}}), encoding="utf-8"
+        )
+
+        assert install_codex_credential_guard() == hooks_file
+        data = json.loads(hooks_file.read_text(encoding="utf-8"))
+        assert data["hooks"]["PreToolUse"] == current
+
     def test_installed_guard_blocks_credential_read(self, home: Path) -> None:
         """The installed Codex commands share the blocking templates."""
         from tests.hook_guard_runner import deny_decision, run_guard

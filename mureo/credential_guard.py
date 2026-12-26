@@ -317,7 +317,7 @@ by whether they make the common accident less likely without blocking real
 work, and do not describe it as more than that.
 
 NOTE: the python payloads run inside double quotes on a shell command line
-(``python3 -c "..."``), so they must not contain double quotes, ``$``,
+(``python3 -ISc "..."``), so they must not contain double quotes, ``$``,
 backticks, backslashes, newlines, or ``!`` — the last because a shell with
 history expansion enabled rewrites ``!`` sequences inside double quotes.
 Every one of those characters is also *data* the Bash guard needs, since
@@ -360,6 +360,20 @@ from mureo._credential_guard.reasons import (  # noqa: F401
 # Unique identifier used to detect (and upgrade/remove) mureo-installed hooks.
 GUARD_TAG = "[mureo-credential-guard]"
 
+# How a hook command starts its interpreter.  A host runs a hook in the folder
+# it was opened in, and ``-c`` puts that folder first on the import path, so a
+# file there named like a module the payload imports, directly or indirectly
+# (``json.py``, ``re.py``, ``fnmatch.py``, ``linecache.py``, ...; which ones
+# depends on the Python version), would be imported in place of the standard
+# library's, run its own code and could replace the guard's decision.  ``-I``
+# keeps that folder, the user site-packages and the ``PYTHON*`` variables off
+# the import path; ``-S`` skips the ``site`` module, so ``.pth`` files and
+# ``sitecustomize`` in the interpreter's site-packages are not run either.
+# The payloads import only the standard library, so they lose nothing.  The
+# options share one group because the whole command line is held under a
+# length budget.
+GUARD_LAUNCH = "python3 -ISc"
+
 # Matchers are regexes over the tool name. PATH_TOOLS_MATCHER lists the
 # Claude Code tools that receive a filesystem path; entries for tools a host
 # does not expose (e.g. Codex has no Read tool) simply never fire.
@@ -369,12 +383,12 @@ BASH_MATCHER = "Bash"
 
 def path_guard_command() -> str:
     """The shell command for the path-based guard (Read/Edit/Write/Grep/Glob)."""
-    return f'python3 -c "{_PATH_GUARD_CODE}" # {GUARD_TAG}'
+    return f'{GUARD_LAUNCH} "{_PATH_GUARD_CODE}" # {GUARD_TAG}'
 
 
 def bash_guard_command() -> str:
     """The shell command for the Bash command-text guard."""
-    return f'python3 -c "{_BASH_GUARD_CODE}" # {GUARD_TAG}'
+    return f'{GUARD_LAUNCH} "{_BASH_GUARD_CODE}" # {GUARD_TAG}'
 
 
 def path_guard_entry() -> dict[str, Any]:
