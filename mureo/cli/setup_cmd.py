@@ -19,6 +19,7 @@ from mureo.cli import _skill_paths
 from mureo.cli._tty import confirm_or_default, is_tty
 from mureo.cli.native_skills import install_native_skills
 from mureo.cli.setup_codex import (
+    CODEX_HOOK_TRUST_NOTICE,
     install_codex_credential_guard,
     install_codex_mcp_config,
     install_codex_skills,
@@ -357,12 +358,12 @@ def setup_codex(
         typer.echo(f"MCP configuration added: {mcp_result}")
     else:
         typer.echo("MCP configuration already exists.")
-
     guard_result = install_codex_credential_guard()
     if guard_result is not None:
         typer.echo(f"Credential guard installed: {guard_result}")
     else:
         typer.echo("Credential guard already installed.")
+    typer.echo(CODEX_HOOK_TRUST_NOTICE)  # whether Codex trusts them is unknown
 
     typer.echo("\n--- Installing skills ---")
     try:

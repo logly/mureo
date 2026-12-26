@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from mureo import credential_guard
 from mureo.auth import GoogleAdsCredentials
 from mureo.core.ga4_adc import ADC_SUFFIX
 from mureo.core.runtime_context import (
@@ -1218,7 +1219,7 @@ def test_install_credential_guard_new(tmp_path: Path) -> None:
     assert len(pre_tool_use) == 2
     assert pre_tool_use[0]["matcher"] == "Read|Edit|Write|Grep|Glob|NotebookEdit"
     assert pre_tool_use[1]["matcher"] == "Bash"
-    assert "[mureo-credential-guard]" in pre_tool_use[0]["hooks"][0]["command"]
+    assert credential_guard.is_guard_hook(pre_tool_use[0]["hooks"][0])
 
 
 @pytest.mark.unit
@@ -1329,11 +1330,13 @@ def test_install_credential_guard_upgrades_stale_hooks(tmp_path: Path) -> None:
     # Foreign hook survives; the 2 stale mureo entries became 2 current ones.
     assert len(pre_tool_use) == 3
     assert pre_tool_use[0]["matcher"] == "Write"
+    # The whole hook, so the payload is read whether it sits in ``command``
+    # or, in the shell-free form, in ``args``.
     tagged = [
-        h["command"]
+        json.dumps(h)
         for e in pre_tool_use
         for h in e["hooks"]
-        if "[mureo-credential-guard]" in h["command"]
+        if credential_guard.is_guard_hook(h)
     ]
     assert len(tagged) == 2
     assert all("sys.exit(1)" not in c for c in tagged)
@@ -1353,7 +1356,7 @@ def test_install_credential_guard_replaces_the_non_isolated_launch(
     from mureo.auth_setup import install_credential_guard
     from tests.hook_guard_runner import previous_launch_command
 
-    current = credential_guard.guard_entries(own_interpreter=True)
+    current = credential_guard.guard_entries(host=credential_guard.HOST_CLAUDE_CODE)
     previous = [
         {
             "matcher": entry["matcher"],

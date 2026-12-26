@@ -9,7 +9,6 @@ it is, and report a file it could not read without raising.
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -18,6 +17,7 @@ import pytest
 
 from mureo import credential_guard
 from mureo.cli.credential_guard_refresh import report_credential_guard_refresh
+from mureo.cli.setup_codex import CODEX_HOOK_TRUST_NOTICE
 from tests.credential_guard_support import pre_tool_use
 from tests.hook_guard_runner import previous_launch_command
 
@@ -42,10 +42,15 @@ def _codex(home: Path) -> Path:
     return home / ".codex" / "hooks.json"
 
 
+_HOSTS = {
+    "claude": credential_guard.HOST_CLAUDE_CODE,
+    "codex": credential_guard.HOST_CODEX,
+}
+
+
 def _current(host: str) -> list[dict[str, Any]]:
-    """The entries each host's installer writes: Claude Code's name this
-    interpreter, Codex keeps the portable form."""
-    return credential_guard.guard_entries(own_interpreter=host == "claude")
+    """The entries each host's installer writes."""
+    return credential_guard.guard_entries(host=_HOSTS[host])
 
 
 def _previous_entries() -> list[dict[str, Any]]:
@@ -93,6 +98,7 @@ def test_stale_entries_are_rewritten_on_both_hosts(
         assert pre_tool_use(config) == [_FOREIGN_HOOK, *_current(host)]
         assert captured.out.count(f"Refreshed credential-guard hooks at {config}.")
     assert captured.out.count("Refreshed credential-guard hooks") == 2
+    assert captured.out.count(CODEX_HOOK_TRUST_NOTICE) == 1
     assert captured.err == ""
 
 
@@ -142,7 +148,7 @@ def test_malformed_file_is_reported_and_the_other_host_refreshed(
     assert claude.read_text(encoding="utf-8") == "{not json"
     assert captured.err.strip() == _skipped_line(claude, "JSONDecodeError")
     assert f"Refreshed credential-guard hooks at {_codex(home)}." in captured.out
-    assert pre_tool_use(_codex(home)) == credential_guard.guard_entries()
+    assert pre_tool_use(_codex(home)) == _current("codex")
 
 
 @pytest.mark.unit
@@ -175,8 +181,9 @@ def test_missing_file_is_silent(home: Path, capsys: pytest.CaptureFixture[str]) 
     captured = capsys.readouterr()
     assert not _claude(home).exists()
     assert captured.err == ""
-    assert captured.out.strip() == (
-        f"Refreshed credential-guard hooks at {_codex(home)}."
+    assert captured.out == (
+        f"Refreshed credential-guard hooks at {_codex(home)}.\n"
+        f"{CODEX_HOOK_TRUST_NOTICE}\n"
     )
 
 
@@ -194,17 +201,12 @@ def test_top_level_not_an_object_is_nothing_to_refresh(
     assert capsys.readouterr() == ("", "")
 
 
-posix_only = pytest.mark.skipif(
-    os.name == "nt", reason="Claude Code keeps the portable form on Windows"
-)
-
-
 @pytest.mark.unit
-@posix_only
 def test_claude_portable_form_is_rewritten_for_this_interpreter(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A Claude Code file holding the portable form (an earlier release wrote it)."""
+    """A Claude Code file holding the portable form (an earlier release wrote
+    it) is rewritten, and the Codex trust notice is not printed for it."""
     _write(_claude(home), credential_guard.guard_entries())
 
     report_credential_guard_refresh()
@@ -217,14 +219,13 @@ def test_claude_portable_form_is_rewritten_for_this_interpreter(
 
 
 @pytest.mark.unit
-@posix_only
 def test_claude_entries_for_another_interpreter_are_rewritten(
     home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A venv recreated elsewhere, or mureo run from another install."""
     with monkeypatch.context() as patched:
         patched.setattr(sys, "executable", str(home / "other-venv" / "bin" / "python"))
-        other = credential_guard.guard_entries(own_interpreter=True)
+        other = _current("claude")
     assert other != _current("claude")
     _write(_claude(home), other)
 
@@ -235,15 +236,21 @@ def test_claude_entries_for_another_interpreter_are_rewritten(
 
 
 @pytest.mark.unit
-def test_codex_portable_form_is_current(
+def test_codex_portable_form_is_rewritten_with_the_trust_notice(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    original = _write(_codex(home), credential_guard.guard_entries())
+    """Codex runs a rewritten hook only once it is trusted again, so the
+    rewrite says so, once."""
+    _write(_codex(home), credential_guard.guard_entries())
 
     report_credential_guard_refresh()
 
-    assert _codex(home).read_text(encoding="utf-8") == original
-    assert capsys.readouterr() == ("", "")
+    assert pre_tool_use(_codex(home)) == _current("codex")
+    assert capsys.readouterr() == (
+        f"Refreshed credential-guard hooks at {_codex(home)}.\n"
+        f"{CODEX_HOOK_TRUST_NOTICE}\n",
+        "",
+    )
 
 
 @pytest.mark.unit

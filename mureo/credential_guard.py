@@ -294,13 +294,23 @@ legitimate comes near 64 KB;
 if that ever stops being true, raise the bound deliberately rather than
 letting the work grow to fit.
 
-Which interpreter runs the payloads depends on the host.  Claude Code on
-macOS and Linux gets a line that names the interpreter mureo itself runs
-under and falls back to ``python3`` on PATH only when that interpreter is
-gone; Codex, and every host on Windows, get the portable line, which runs
-whatever ``python3`` the host finds on PATH (see :func:`_guard_command` for
-why).  In the fallback and the portable case the interpreter need not be
-the one mureo was installed with, and the Bash payload needs **Python 3.8 or
+Which interpreter runs the payloads depends on the host and the operating
+system.  On macOS and Linux both hosts get a line that names the interpreter
+mureo itself runs under and falls back to ``python3`` on PATH only when that
+interpreter is gone.  On Windows Claude Code starts that interpreter
+directly, with no shell, and Codex gets a PowerShell line naming it.  The
+portable line, which runs whatever ``python3`` the host finds on PATH, is
+written only when mureo cannot tell which interpreter it runs under (see
+:func:`_guard_hook` for why each form has its shape).  Only the Claude Code
+hooks carry ``"onFailure": "block"``, which makes the host block a call when
+the hook cannot start or times out; the Codex hooks do not, because Codex
+records the user's trust against a hook's definition and its releases differ
+in whether they read the key, and the lines naming the interpreter block
+through exit 2 instead.  The
+Windows portable line does not either, as ``python3`` is often not a command
+there.  In the fallback and
+the portable case the interpreter need not be the one mureo was installed
+with, and the Bash payload needs **Python 3.8 or
 newer** for ``itertools.accumulate(...,
 initial=...)``; on anything older it raises, which fails closed — it
 denies every Bash call rather than letting any through, so the symptom is
@@ -385,9 +395,16 @@ _GUARD_INTERPRETER = "python3"
 _GUARD_FLAGS = "-ISc"
 GUARD_LAUNCH = f"{_GUARD_INTERPRETER} {_GUARD_FLAGS}"
 
-# Whether this process runs on Windows, where only the portable form is
-# written.  A constant so tests can build either form on any platform.
+# Whether this process runs on Windows, where the hosts do not hand a hook
+# line to a POSIX shell.  A constant so tests can build either form on any
+# platform.
 _ON_WINDOWS = os.name == "nt"
+
+# The hosts whose guard hooks are written here, by the names the configure
+# UI uses for them.
+HOST_CLAUDE_CODE = "claude-code"
+HOST_CODEX = "codex"
+_HOSTS = (HOST_CLAUDE_CODE, HOST_CODEX)
 
 # Matchers are regexes over the tool name. PATH_TOOLS_MATCHER lists the
 # Claude Code tools that receive a filesystem path; entries for tools a host
@@ -396,7 +413,9 @@ PATH_TOOLS_MATCHER = "Read|Edit|Write|Grep|Glob|NotebookEdit"
 BASH_MATCHER = "Bash"
 
 
-# Two forms of the hook line carry the same payload.  The portable form,
+# This builder makes the two shell-line forms of the hook; the forms written
+# on Windows (a shell-free hook and a PowerShell line) are described at
+# :func:`_guard_hook`.  All of them carry the same payload.  The portable form,
 # ``python3 -ISc "<payload>" # tag``, runs whatever ``python3`` the host's PATH
 # and working folder resolve to; when that cannot run the payload at all (no
 # ``python3``, or a version-manager shim that fails for the folder the host was
@@ -419,12 +438,11 @@ BASH_MATCHER = "Bash"
 #   through.  An allowed call is never turned into a block this way: a
 #   payload that reaches a decision, deny or allow, exits 0.
 #
-# The form is POSIX ``sh`` syntax, so it is only produced off Windows and only
-# requested for a host documented to pass the line to ``sh -c`` (Claude Code on
-# macOS and Linux).  Windows hosts may hand the line to PowerShell, where it
-# does not parse, and the portable form also has to fit the Windows
-# command-line budget the tests pin; Codex keeps the portable form because its
-# hook runner is not documented to pass the line to a POSIX shell.
+# The form is POSIX ``sh`` syntax, so it is only produced off Windows, where
+# both hosts hand the line to a POSIX shell with ``-c``.  On Windows a host may
+# hand a line to PowerShell, where it does not parse, so this builder returns
+# the portable form there, which also has to fit the Windows command-line
+# budget the tests pin.
 def _guard_command(code: str, own_interpreter: bool) -> str:
     """The hook line running ``code``, in the form described above."""
     interpreter = sys.executable
@@ -447,43 +465,153 @@ def bash_guard_command(*, own_interpreter: bool = False) -> str:
     return _guard_command(_BASH_GUARD_CODE, own_interpreter)
 
 
-def path_guard_entry(*, own_interpreter: bool = False) -> dict[str, Any]:
-    """A fresh PreToolUse entry for the path guard."""
-    command = path_guard_command(own_interpreter=own_interpreter)
+# The characters PowerShell reads as a single quote: the ASCII one and the
+# curly ones U+2018, U+2019, U+201A and U+201B.
+_POWERSHELL_SINGLE_QUOTES = ("'", "\u2018", "\u2019", "\u201a", "\u201b")
+
+
+def _powershell_quote(text: str) -> str:
+    """``text`` as one PowerShell single-quoted string.
+
+    Inside single quotes PowerShell takes every character literally except a
+    single quote, and it counts U+2018, U+2019, U+201A and U+201B as single
+    quotes too, so any of them would end the string early.  Each of the five
+    is written twice, doubled with itself, which is how PowerShell's own
+    escaping writes them and which reads back as the one character.
+    """
+    for quote in _POWERSHELL_SINGLE_QUOTES:
+        text = text.replace(quote, quote * 2)
+    return f"'{text}'"
+
+
+# The PowerShell line Codex gets on Windows:
+#
+#   & '<interpreter>' -ISc "<payload>"; if ($LASTEXITCODE -ne 0)
+#   { [Console]::Error.WriteLine('<reason>'); exit 2 } # tag
+#
+# - ``&`` runs the interpreter mureo runs under, named in single quotes;
+# - the payload sits in double quotes, where PowerShell acts on ``"``, ``$``
+#   and the backtick, none of which a payload holds (the same prohibition the
+#   POSIX line needs), and on the curly quotes, which a payload cannot hold
+#   because it is pure ASCII;
+# - there is no fallback interpreter: when the named one is gone the call
+#   fails, ``$LASTEXITCODE`` is not 0, and the line exits 2 with the reason,
+#   which Codex reads as a block.  A payload that reaches a decision, deny or
+#   allow, exits 0, so an allowed call is never turned into a block.
+def _powershell_guard_command(code: str) -> str:
+    """The PowerShell hook line running ``code`` with this interpreter."""
+    return (
+        f'& {_powershell_quote(sys.executable)} {_GUARD_FLAGS} "{code}"; '
+        "if ($LASTEXITCODE -ne 0) { "
+        f"[Console]::Error.WriteLine({_powershell_quote(_LAUNCH_REASON)}); "
+        f"exit 2 }} # {GUARD_TAG}"
+    )
+
+
+# The hook dict written for each host, by operating system:
+#
+# - macOS and Linux, both hosts: the line :func:`_guard_command` builds naming
+#   this interpreter, because Codex hands the line to a POSIX shell with ``-c``
+#   just as Claude Code does.
+# - Windows, Claude Code: the interpreter as ``command`` with the options, the
+#   payload and the tag as ``args``, which the host starts directly.  No shell
+#   is involved, so it does not matter whether the host would have used Git
+#   Bash or PowerShell, and ``python3`` not being a command there no longer
+#   matters.  The payloads ignore ``sys.argv``, so the trailing tag is inert;
+#   it is there so :func:`is_guard_hook` can recognise the hook.
+# - Windows, Codex: Codex has no shell-free form, and the line is PowerShell
+#   because that is the shell Codex uses there.
+#
+# ``"onFailure": "block"`` makes the host block the call when the hook fails
+# in a way the hook itself cannot report: it cannot start, or it times out.
+# Only the Claude Code hooks carry it:
+#
+# - Codex records the user's trust against a hook's definition, and Codex
+#   releases differ in whether they read this key.  A key that one release
+#   drops and another reads would change the trusted definition when Codex
+#   alone is updated, and the hook would stop running until trusted again.
+#   The POSIX line and the PowerShell line already block through exit 2 when
+#   the interpreter cannot run.
+# - On Windows, the portable line (below) runs ``python3``, which is often not
+#   a command there, so the key would block every guarded call.
+#
+# When this interpreter is unknown (an empty ``sys.executable``) there is
+# nothing to name, so the portable line is written; ``_guard_command`` returns
+# it off Windows too.  ``host=None`` is the portable line with no other key.
+def _guard_hook(code: str, host: str | None) -> dict[str, Any]:
+    """The inner hook dict running ``code`` for ``host``, as described above."""
+    if host is None:
+        return {"type": "command", "command": _guard_command(code, False)}
+    if host not in _HOSTS:
+        raise ValueError(f"unknown credential-guard host: {host!r}")
+    if _ON_WINDOWS and sys.executable:
+        if host == HOST_CODEX:
+            return {"type": "command", "command": _powershell_guard_command(code)}
+        return {
+            "type": "command",
+            "command": sys.executable,
+            "args": [_GUARD_FLAGS, code, GUARD_TAG],
+            "onFailure": "block",
+        }
+    hook = {"type": "command", "command": _guard_command(code, True)}
+    if host == HOST_CLAUDE_CODE and not _ON_WINDOWS:
+        return {**hook, "onFailure": "block"}
+    return hook
+
+
+def path_guard_entry(*, host: str | None = None) -> dict[str, Any]:
+    """A fresh PreToolUse entry for the path guard, in ``host``'s form."""
     return {
         "matcher": PATH_TOOLS_MATCHER,
-        "hooks": [{"type": "command", "command": command}],
+        "hooks": [_guard_hook(_PATH_GUARD_CODE, host)],
     }
 
 
-def bash_guard_entry(*, own_interpreter: bool = False) -> dict[str, Any]:
-    """A fresh PreToolUse entry for the Bash guard."""
-    command = bash_guard_command(own_interpreter=own_interpreter)
+def bash_guard_entry(*, host: str | None = None) -> dict[str, Any]:
+    """A fresh PreToolUse entry for the Bash guard, in ``host``'s form."""
     return {
         "matcher": BASH_MATCHER,
-        "hooks": [{"type": "command", "command": command}],
+        "hooks": [_guard_hook(_BASH_GUARD_CODE, host)],
     }
 
 
-def guard_entries(*, own_interpreter: bool = False) -> list[dict[str, Any]]:
+def guard_entries(*, host: str | None = None) -> list[dict[str, Any]]:
     """Fresh copies of both guard entries, in install order.
 
     Fresh so that callers merging them into parsed user config never alias
-    dicts across two install targets.  ``own_interpreter`` asks for the form
-    that names this interpreter, which is produced only off Windows and only
-    when the interpreter is known; otherwise the portable form is returned.
+    dicts across two install targets.  ``host`` is :data:`HOST_CLAUDE_CODE`
+    or :data:`HOST_CODEX` and selects that host's form on this operating
+    system (see :func:`_guard_hook`); ``None`` is the portable form.  Any
+    other value raises ``ValueError``.
     """
-    return [
-        path_guard_entry(own_interpreter=own_interpreter),
-        bash_guard_entry(own_interpreter=own_interpreter),
-    ]
+    return [path_guard_entry(host=host), bash_guard_entry(host=host)]
+
+
+def is_guard_hook(hook: Any) -> bool:
+    """True when ``hook`` (one inner hook dict) is mureo-tagged: the tag is in
+    its ``command`` string or in one of its ``args`` strings.
+
+    The shell-free form carries the tag in ``args`` only.  Any other field
+    (``matcher`` and the like) is not looked at, and an ``args`` that is not a
+    list, or an element of it that is not a string, carries no tag.
+    """
+    if not isinstance(hook, dict):
+        return False
+    command = hook.get("command")
+    if isinstance(command, str) and GUARD_TAG in command:
+        return True
+    args = hook.get("args")
+    return isinstance(args, list) and any(
+        isinstance(arg, str) and GUARD_TAG in arg for arg in args
+    )
 
 
 def is_guard_entry(entry: Any) -> bool:
     """True when ``entry`` is a mureo-tagged PreToolUse entry.
 
-    Detection is scoped to the inner ``command`` field so a user's own entry
-    whose matcher happens to contain the tag literal is never claimed.
+    Detection is scoped to the inner hooks (:func:`is_guard_hook`) so a
+    user's own entry whose matcher happens to contain the tag literal is
+    never claimed.
 
     Matching is entry-level: installers drop the whole entry when any inner
     hook carries the tag. mureo only ever writes single-hook entries, so
@@ -497,7 +625,4 @@ def is_guard_entry(entry: Any) -> bool:
     hooks = entry.get("hooks")
     if not isinstance(hooks, list):
         return False
-    return any(
-        isinstance(hook, dict) and GUARD_TAG in str(hook.get("command", ""))
-        for hook in hooks
-    )
+    return any(is_guard_hook(hook) for hook in hooks)

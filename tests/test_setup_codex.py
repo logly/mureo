@@ -256,7 +256,7 @@ class TestInstallCodexCredentialGuard:
         from mureo import credential_guard
         from tests.hook_guard_runner import previous_launch_command
 
-        current = credential_guard.guard_entries()
+        current = credential_guard.guard_entries(host=credential_guard.HOST_CODEX)
         previous = [
             {
                 "matcher": entry["matcher"],
@@ -269,7 +269,7 @@ class TestInstallCodexCredentialGuard:
                     }
                 ],
             }
-            for entry in current
+            for entry in credential_guard.guard_entries()
         ]
         assert previous != current
         hooks_file = home / ".codex" / "hooks.json"
@@ -282,6 +282,13 @@ class TestInstallCodexCredentialGuard:
         data = json.loads(hooks_file.read_text(encoding="utf-8"))
         assert data["hooks"]["PreToolUse"] == current
 
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason=(
+            "the Codex line on Windows is PowerShell; it is run through "
+            "PowerShell in tests/test_credential_guard_windows.py"
+        ),
+    )
     def test_installed_guard_blocks_credential_read(self, home: Path) -> None:
         """The installed Codex commands share the blocking templates."""
         from tests.hook_guard_runner import deny_decision, run_guard

@@ -127,7 +127,7 @@ Claude 系のホスト（Claude Code / Claude Desktop）は `mureo configure` �
 | Claude Code | `mureo setup claude-code` | MCP サーバ＋認証情報ガード＋ワークフロースキル |
 | Claude Desktop（Chat / Cowork） | `mureo install-desktop` | Cowork ではワークスペースフォルダを接続 |
 | Cursor | `mureo setup cursor` | MCP ツールのみ（ワークフロースキルなし） |
-| Codex CLI | `mureo setup codex` | Claude Code と同等。スキルは `~/.codex/skills/` に配置され、`$daily-check` で起動 |
+| Codex CLI | `mureo setup codex` | Claude Code と同等。スキルは `~/.codex/skills/` に配置され、`$daily-check` で起動。認証ガードフックは Codex の `/hooks` で承認 |
 | Gemini CLI | `mureo setup gemini` | 拡張マニフェスト形式。PreToolUse フックは非対応 |
 | 任意の MCP クライアント / CI | Docker | **[Docker ガイド →](docs/docker.md)** |
 

@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from mureo import credential_guard
 from mureo.core.atomic_json import (
     ConfigWriteError,
     atomic_write_json,
@@ -402,9 +403,10 @@ def remove_provider_from_claude_settings(
 
 
 # Host identifiers, the same vocabulary as ``mureo.web.session.SUPPORTED_HOSTS``
-# (repeated here because ``mureo.providers`` must not import ``mureo.web``).
-_HOST_CODE = "claude-code"
-_HOST_CODEX = "codex"
+# (taken from ``mureo.credential_guard``, a module with no mureo dependencies,
+# because ``mureo.providers`` must not import ``mureo.web``).
+_HOST_CODE = credential_guard.HOST_CLAUDE_CODE
+_HOST_CODEX = credential_guard.HOST_CODEX
 
 # Upper bound for a connectivity probe (``claude mcp list`` health-checks
 # every endpoint over the network) so an unreachable server can't hang the

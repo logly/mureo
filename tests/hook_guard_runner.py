@@ -6,7 +6,7 @@ shapes, the portable one::
 
     python3 -ISc "<single-line python>" # [mureo-credential-guard]
 
-and the one that names the interpreter mureo runs under (Claude Code on
+and the one that names the interpreter mureo runs under (both hosts on
 macOS and Linux, see ``mureo.credential_guard``)::
 
     p=<interpreter>; [ -x "$p" ] || p=python3; "$p" -ISc "<single-line python>" || { echo <reason> >&2; exit 2; } # [mureo-credential-guard]

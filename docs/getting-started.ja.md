@@ -250,7 +250,7 @@ mureo setup codex                   # MCP サーバー + 認証ガードフッ�
 mureo configure                     # ブラウザ UI: OAuth・認証情報(「OpenAI Codex」ホストを選べばここで全部完結)
 ```
 
-Codex を再起動 — CLI・IDE 拡張・デスクトップアプリはすべて `~/.codex/config.toml` を共有するので、一度のセットアップで 3 つとも対応します。あとはワークフローを実行(「日次チェックして」、または `/skills` ピッカーから `$daily-check`)。MCP サーバーは `~/.mureo/credentials.json` から認証情報を自動読み込みします。
+Codex を再起動 — CLI・IDE 拡張・デスクトップアプリはすべて `~/.codex/config.toml` を共有するので、一度のセットアップで 3 つとも対応します。続いて Codex を開いて `/hooks` を実行し、mureo の認証ガードフック 2 つを承認します。Codex は承認したフックしか動かさず、フックが変わるたび(たとえば `mureo upgrade` の後)に承認を求め直します。あとはワークフローを実行(「日次チェックして」、または `/skills` ピッカーから `$daily-check`)。MCP サーバーは `~/.mureo/credentials.json` から認証情報を自動読み込みします。
 
 ## Step 3 — 動作確認
 
