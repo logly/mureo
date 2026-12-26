@@ -204,7 +204,7 @@ posix_only = pytest.mark.skipif(
 def test_claude_portable_form_is_rewritten_for_this_interpreter(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A Claude Code file holding the portable form (0.56.7 wrote it)."""
+    """A Claude Code file holding the portable form (an earlier release wrote it)."""
     _write(_claude(home), credential_guard.guard_entries())
 
     report_credential_guard_refresh()
