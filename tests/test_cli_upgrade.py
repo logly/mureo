@@ -45,6 +45,7 @@ from typer.testing import CliRunner
 from mureo.cli.upgrade_cmd import (  # noqa: N812 — deliberate constant casing
     _post_upgrade_refresh as _REAL_POST_UPGRADE_REFRESH,
 )
+from tests.credential_guard_support import pre_tool_use
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -932,12 +933,6 @@ def _seed_guarded_home() -> tuple[Path, Path]:
     return settings, hooks_file
 
 
-def _pre_tool_use(config: Path) -> list[Any]:
-    data = json.loads(config.read_text(encoding="utf-8"))
-    entries: list[Any] = data["hooks"]["PreToolUse"]
-    return entries
-
-
 def test_refresh_credential_guard_writes_the_templates_on_disk(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -948,17 +943,20 @@ def test_refresh_credential_guard_writes_the_templates_on_disk(
     from mureo import credential_guard
     from mureo.cli import upgrade_cmd
 
-    on_disk = credential_guard.guard_entries()
+    on_disk = {
+        "claude": credential_guard.guard_entries(own_interpreter=True),
+        "codex": credential_guard.guard_entries(),
+    }
     monkeypatch.setattr(
-        "mureo.credential_guard.guard_entries", lambda: [_IN_MEMORY_GUARD]
+        "mureo.credential_guard.guard_entries", lambda **_: [_IN_MEMORY_GUARD]
     )
     settings, hooks_file = _seed_guarded_home()
 
     upgrade_cmd._refresh_in_new_interpreter()
 
     captured = capfd.readouterr()
-    for config in (settings, hooks_file):
-        assert _pre_tool_use(config) == [_FOREIGN_HOOK, *on_disk]
+    for host, config in (("claude", settings), ("codex", hooks_file)):
+        assert pre_tool_use(config) == [_FOREIGN_HOOK, *on_disk[host]]
         assert f"Refreshed credential-guard hooks at {config}." in captured.out
     assert "refresh skipped" not in captured.err
 
@@ -1022,11 +1020,14 @@ def test_refresh_credential_guard_ignores_modules_in_the_working_directory(
     upgrade_cmd._refresh_in_new_interpreter()
 
     assert not marker.exists()
-    for config in (settings, hooks_file):
-        assert _pre_tool_use(config) == [
-            _FOREIGN_HOOK,
-            *credential_guard.guard_entries(),
-        ]
+    assert pre_tool_use(settings) == [
+        _FOREIGN_HOOK,
+        *credential_guard.guard_entries(own_interpreter=True),
+    ]
+    assert pre_tool_use(hooks_file) == [
+        _FOREIGN_HOOK,
+        *credential_guard.guard_entries(),
+    ]
 
 
 def test_refresh_credential_guard_runs_this_venvs_interpreter(

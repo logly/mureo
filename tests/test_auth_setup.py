@@ -1353,7 +1353,7 @@ def test_install_credential_guard_replaces_the_non_isolated_launch(
     from mureo.auth_setup import install_credential_guard
     from tests.hook_guard_runner import previous_launch_command
 
-    current = credential_guard.guard_entries()
+    current = credential_guard.guard_entries(own_interpreter=True)
     previous = [
         {
             "matcher": entry["matcher"],
@@ -1364,7 +1364,7 @@ def test_install_credential_guard_replaces_the_non_isolated_launch(
                 }
             ],
         }
-        for entry in current
+        for entry in credential_guard.guard_entries()
     ]
     assert previous != current
     settings_path = tmp_path / ".claude" / "settings.json"

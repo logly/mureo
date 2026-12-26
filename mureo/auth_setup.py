@@ -725,7 +725,7 @@ def install_credential_guard() -> Path | None:
     # Drop any previously installed mureo entries (tag-scoped), then append
     # the current templates. Identical content means nothing to do.
     kept = [e for e in pre_tool_use if not credential_guard.is_guard_entry(e)]
-    desired = kept + credential_guard.guard_entries()
+    desired = kept + credential_guard.guard_entries(own_interpreter=True)
     if desired == pre_tool_use:
         logger.info("Credential guard already installed: %s", settings_path)
         return None

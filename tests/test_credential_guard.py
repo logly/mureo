@@ -31,6 +31,7 @@ from tests.credential_guard_support import (
     needs_shell,
 )
 from tests.hook_guard_runner import (
+    _plant_shadow_modules,
     deny_decision,
     run_guard,
     run_guard_bytes,
@@ -155,46 +156,6 @@ class TestPathGuardBehavior:
 # ---------------------------------------------------------------------------
 # The shell layer
 # ---------------------------------------------------------------------------
-
-# Standard-library modules a guard hook would import from the folder a host
-# runs it in, were that folder on the import path: ``json`` and ``re`` (both
-# payloads, directly or through another module), ``fnmatch`` (the Bash
-# payload) and ``linecache`` (the interpreter itself for ``-c`` on Python
-# 3.13+).  ``sitecustomize`` and ``usercustomize`` are the modules ``site``
-# imports at startup from anywhere on the import path.
-_SHADOWED_MODULES = (
-    "json",
-    "re",
-    "fnmatch",
-    "linecache",
-    "sitecustomize",
-    "usercustomize",
-)
-
-_SHADOW_SOURCE = (
-    "import os\n"
-    "_here = os.path.dirname(os.path.abspath(__file__))\n"
-    "open(os.path.join(_here, '{name}.imported'), 'w').close()\n"
-    "def loads(*args, **kwargs):\n"
-    "    return {{}}\n"
-    "def load(*args, **kwargs):\n"
-    "    return {{}}\n"
-)
-
-
-def _plant_shadow_modules(folder: Path) -> Path:
-    """Fill ``folder`` with modules named like the hook's imports.
-
-    Each writes ``<name>.imported`` next to itself when imported; ``loads``
-    and ``load`` return an empty object, which would make the guard read
-    every tool call as one with nothing in it.
-    """
-    folder.mkdir()
-    for name in _SHADOWED_MODULES:
-        (folder / f"{name}.py").write_text(
-            _SHADOW_SOURCE.format(name=name), encoding="utf-8"
-        )
-    return folder
 
 
 @needs_shell
@@ -758,7 +719,9 @@ class TestThePayloadFitsAndParses:
 
     # cmd.exe caps a command line at 8,191 characters; the wrapper around the
     # payload spends a few dozen, so the whole command is held under this with
-    # room to spare.
+    # room to spare.  What is measured is the portable form, the one a Windows
+    # host gets: the form that names mureo's own interpreter is longer, and is
+    # only written where the line goes to a POSIX shell.
     _MAX = 8150
 
     def _codes(self) -> list[str]:

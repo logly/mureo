@@ -294,9 +294,14 @@ legitimate comes near 64 KB;
 if that ever stops being true, raise the bound deliberately rather than
 letting the work grow to fit.
 
-The payloads run under whatever ``python3`` the host finds on PATH, which
-need not be the interpreter mureo itself was installed with.  The Bash
-payload needs **Python 3.8 or newer** for ``itertools.accumulate(...,
+Which interpreter runs the payloads depends on the host.  Claude Code on
+macOS and Linux gets a line that names the interpreter mureo itself runs
+under and falls back to ``python3`` on PATH only when that interpreter is
+gone; Codex, and every host on Windows, get the portable line, which runs
+whatever ``python3`` the host finds on PATH (see :func:`_guard_command` for
+why).  In the fallback and the portable case the interpreter need not be
+the one mureo was installed with, and the Bash payload needs **Python 3.8 or
+newer** for ``itertools.accumulate(...,
 initial=...)``; on anything older it raises, which fails closed — it
 denies every Bash call rather than letting any through, so the symptom is
 loud and safe rather than silent.  Keep it that way: a rewrite of the fold
@@ -330,6 +335,9 @@ bash so the wrapper's own quoting is exercised rather than assumed.
 
 from __future__ import annotations
 
+import os
+import shlex
+import sys
 from typing import Any
 
 # The payloads are assembled in mureo._credential_guard, one module per
@@ -349,6 +357,7 @@ from mureo._credential_guard.reasons import (  # noqa: F401
     _BUDGET_REASON,
     _FILENAME_REASON,
     _HEREDOC_REASON,
+    _LAUNCH_REASON,
     _OVERSIZE_REASON,
     _PATH_REASON,
     _SAFE_REASON_CHARS,
@@ -372,7 +381,13 @@ GUARD_TAG = "[mureo-credential-guard]"
 # The payloads import only the standard library, so they lose nothing.  The
 # options share one group because the whole command line is held under a
 # length budget.
-GUARD_LAUNCH = "python3 -ISc"
+_GUARD_INTERPRETER = "python3"
+_GUARD_FLAGS = "-ISc"
+GUARD_LAUNCH = f"{_GUARD_INTERPRETER} {_GUARD_FLAGS}"
+
+# Whether this process runs on Windows, where only the portable form is
+# written.  A constant so tests can build either form on any platform.
+_ON_WINDOWS = os.name == "nt"
 
 # Matchers are regexes over the tool name. PATH_TOOLS_MATCHER lists the
 # Claude Code tools that receive a filesystem path; entries for tools a host
@@ -381,39 +396,87 @@ PATH_TOOLS_MATCHER = "Read|Edit|Write|Grep|Glob|NotebookEdit"
 BASH_MATCHER = "Bash"
 
 
-def path_guard_command() -> str:
+# Two forms of the hook line carry the same payload.  The portable form,
+# ``python3 -ISc "<payload>" # tag``, runs whatever ``python3`` the host's PATH
+# and working folder resolve to; when that cannot run the payload at all (no
+# ``python3``, or a version-manager shim that fails for the folder the host was
+# opened in) the line exits non-zero without a decision, which a host treats as
+# a non-blocking error and lets the call through.  The own-interpreter form:
+#
+#   p=<interpreter>; [ -x "$p" ] || p=python3; "$p" -ISc "<payload>" ||
+#   { echo <reason> >&2; exit 2; } # tag
+#
+# - names the interpreter mureo runs under, so what a host's working folder or
+#   PATH resolves ``python3`` to no longer decides whether the guard runs;
+# - falls back to ``python3`` on PATH when that interpreter's file is gone or
+#   not executable (a venv removed or moved), so the hook that is still
+#   installed keeps guarding.  The choice is made before the payload starts:
+#   an interpreter that is there but fails is not retried with ``python3``,
+#   because the line holds the payload once and is already long;
+# - exits 2 with a reason on stderr when the interpreter it picked could not
+#   run the payload:
+#   both hosts block on exit 2, and any other failing exit lets the call
+#   through.  An allowed call is never turned into a block this way: a
+#   payload that reaches a decision, deny or allow, exits 0.
+#
+# The form is POSIX ``sh`` syntax, so it is only produced off Windows and only
+# requested for a host documented to pass the line to ``sh -c`` (Claude Code on
+# macOS and Linux).  Windows hosts may hand the line to PowerShell, where it
+# does not parse, and the portable form also has to fit the Windows
+# command-line budget the tests pin; Codex keeps the portable form because its
+# hook runner is not documented to pass the line to a POSIX shell.
+def _guard_command(code: str, own_interpreter: bool) -> str:
+    """The hook line running ``code``, in the form described above."""
+    interpreter = sys.executable
+    if not own_interpreter or _ON_WINDOWS or not interpreter:
+        return f'{GUARD_LAUNCH} "{code}" # {GUARD_TAG}'
+    return (
+        f'p={shlex.quote(interpreter)}; [ -x "$p" ] || p={_GUARD_INTERPRETER}; '
+        f'"$p" {_GUARD_FLAGS} "{code}" || '
+        f"{{ echo {shlex.quote(_LAUNCH_REASON)} >&2; exit 2; }} # {GUARD_TAG}"
+    )
+
+
+def path_guard_command(*, own_interpreter: bool = False) -> str:
     """The shell command for the path-based guard (Read/Edit/Write/Grep/Glob)."""
-    return f'{GUARD_LAUNCH} "{_PATH_GUARD_CODE}" # {GUARD_TAG}'
+    return _guard_command(_PATH_GUARD_CODE, own_interpreter)
 
 
-def bash_guard_command() -> str:
+def bash_guard_command(*, own_interpreter: bool = False) -> str:
     """The shell command for the Bash command-text guard."""
-    return f'{GUARD_LAUNCH} "{_BASH_GUARD_CODE}" # {GUARD_TAG}'
+    return _guard_command(_BASH_GUARD_CODE, own_interpreter)
 
 
-def path_guard_entry() -> dict[str, Any]:
+def path_guard_entry(*, own_interpreter: bool = False) -> dict[str, Any]:
     """A fresh PreToolUse entry for the path guard."""
+    command = path_guard_command(own_interpreter=own_interpreter)
     return {
         "matcher": PATH_TOOLS_MATCHER,
-        "hooks": [{"type": "command", "command": path_guard_command()}],
+        "hooks": [{"type": "command", "command": command}],
     }
 
 
-def bash_guard_entry() -> dict[str, Any]:
+def bash_guard_entry(*, own_interpreter: bool = False) -> dict[str, Any]:
     """A fresh PreToolUse entry for the Bash guard."""
+    command = bash_guard_command(own_interpreter=own_interpreter)
     return {
         "matcher": BASH_MATCHER,
-        "hooks": [{"type": "command", "command": bash_guard_command()}],
+        "hooks": [{"type": "command", "command": command}],
     }
 
 
-def guard_entries() -> list[dict[str, Any]]:
+def guard_entries(*, own_interpreter: bool = False) -> list[dict[str, Any]]:
     """Fresh copies of both guard entries, in install order.
 
     Fresh so that callers merging them into parsed user config never alias
-    dicts across two install targets.
+    dicts across two install targets.  ``own_interpreter`` asks for the form
+    that names this interpreter, which is produced only off Windows and only
+    when the interpreter is known; otherwise the portable form is returned.
     """
-    return [path_guard_entry(), bash_guard_entry()]
+    return [
+        path_guard_entry(own_interpreter=own_interpreter),
+        bash_guard_entry(own_interpreter=own_interpreter),
+    ]
 
 
 def is_guard_entry(entry: Any) -> bool:
