@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,6 +21,14 @@ needs_shell = pytest.mark.skipif(
     BASH is None or PYTHON3 is None,
     reason="the shell layer needs both bash and python3 on PATH",
 )
+
+
+def pre_tool_use(config: Path) -> list[Any]:
+    """The nested ``hooks.PreToolUse`` list of a host's settings file."""
+    data = json.loads(config.read_text(encoding="utf-8"))
+    entries: list[Any] = data["hooks"]["PreToolUse"]
+    return entries
+
 
 _PROTECTED_FILES = (
     "credentials.json",

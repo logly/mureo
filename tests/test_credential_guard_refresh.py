@@ -9,6 +9,8 @@ it is, and report a file it could not read without raising.
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,7 @@ import pytest
 
 from mureo import credential_guard
 from mureo.cli.credential_guard_refresh import report_credential_guard_refresh
+from tests.credential_guard_support import pre_tool_use
 from tests.hook_guard_runner import previous_launch_command
 
 _FOREIGN_HOOK = {
@@ -37,6 +40,12 @@ def _claude(home: Path) -> Path:
 
 def _codex(home: Path) -> Path:
     return home / ".codex" / "hooks.json"
+
+
+def _current(host: str) -> list[dict[str, Any]]:
+    """The entries each host's installer writes: Claude Code's name this
+    interpreter, Codex keeps the portable form."""
+    return credential_guard.guard_entries(own_interpreter=host == "claude")
 
 
 def _previous_entries() -> list[dict[str, Any]]:
@@ -62,13 +71,6 @@ def _write(config: Path, entries: list[Any]) -> str:
     return text
 
 
-def _pre_tool_use(config: Path) -> list[Any]:
-    entries: list[Any] = json.loads(config.read_text(encoding="utf-8"))["hooks"][
-        "PreToolUse"
-    ]
-    return entries
-
-
 def _skipped_line(config: Path, exc_name: str) -> str:
     return (
         f"Credential-guard refresh skipped for {config} ({exc_name}); its hooks "
@@ -87,11 +89,8 @@ def test_stale_entries_are_rewritten_on_both_hosts(
     report_credential_guard_refresh()
 
     captured = capsys.readouterr()
-    for config in (_claude(home), _codex(home)):
-        assert _pre_tool_use(config) == [
-            _FOREIGN_HOOK,
-            *credential_guard.guard_entries(),
-        ]
+    for host, config in (("claude", _claude(home)), ("codex", _codex(home))):
+        assert pre_tool_use(config) == [_FOREIGN_HOOK, *_current(host)]
         assert captured.out.count(f"Refreshed credential-guard hooks at {config}.")
     assert captured.out.count("Refreshed credential-guard hooks") == 2
     assert captured.err == ""
@@ -106,7 +105,7 @@ def test_one_current_guard_left_alone(
     """A guard hook that was removed is not brought back while the one that
     is left is current: there is nothing to rewrite."""
     config = _claude(home) if host == "claude" else _codex(home)
-    original = _write(config, [credential_guard.guard_entries()[kept]])
+    original = _write(config, [_current(host)[kept]])
 
     report_credential_guard_refresh()
 
@@ -120,7 +119,7 @@ def test_current_guards_before_a_foreign_entry_left_alone(
     home: Path, capsys: pytest.CaptureFixture[str], host: str
 ) -> None:
     config = _claude(home) if host == "claude" else _codex(home)
-    original = _write(config, [*credential_guard.guard_entries(), _FOREIGN_HOOK])
+    original = _write(config, [*_current(host), _FOREIGN_HOOK])
 
     report_credential_guard_refresh()
 
@@ -143,7 +142,7 @@ def test_malformed_file_is_reported_and_the_other_host_refreshed(
     assert claude.read_text(encoding="utf-8") == "{not json"
     assert captured.err.strip() == _skipped_line(claude, "JSONDecodeError")
     assert f"Refreshed credential-guard hooks at {_codex(home)}." in captured.out
-    assert _pre_tool_use(_codex(home)) == credential_guard.guard_entries()
+    assert pre_tool_use(_codex(home)) == credential_guard.guard_entries()
 
 
 @pytest.mark.unit
@@ -164,7 +163,7 @@ def test_unreadable_file_is_reported_and_the_other_host_refreshed(
     assert lines[0].startswith(f"Credential-guard refresh skipped for {codex} (")
     assert lines[0].endswith("and start `mureo configure` again.")
     assert f"Refreshed credential-guard hooks at {_claude(home)}." in captured.out
-    assert _pre_tool_use(_claude(home)) == credential_guard.guard_entries()
+    assert pre_tool_use(_claude(home)) == _current("claude")
 
 
 @pytest.mark.unit
@@ -192,4 +191,70 @@ def test_top_level_not_an_object_is_nothing_to_refresh(
     report_credential_guard_refresh()
 
     assert claude.read_text(encoding="utf-8") == "[]"
+    assert capsys.readouterr() == ("", "")
+
+
+posix_only = pytest.mark.skipif(
+    os.name == "nt", reason="Claude Code keeps the portable form on Windows"
+)
+
+
+@pytest.mark.unit
+@posix_only
+def test_claude_portable_form_is_rewritten_for_this_interpreter(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Claude Code file holding the portable form (0.56.7 wrote it)."""
+    _write(_claude(home), credential_guard.guard_entries())
+
+    report_credential_guard_refresh()
+
+    assert pre_tool_use(_claude(home)) == _current("claude")
+    assert capsys.readouterr() == (
+        f"Refreshed credential-guard hooks at {_claude(home)}.\n",
+        "",
+    )
+
+
+@pytest.mark.unit
+@posix_only
+def test_claude_entries_for_another_interpreter_are_rewritten(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A venv recreated elsewhere, or mureo run from another install."""
+    with monkeypatch.context() as patched:
+        patched.setattr(sys, "executable", str(home / "other-venv" / "bin" / "python"))
+        other = credential_guard.guard_entries(own_interpreter=True)
+    assert other != _current("claude")
+    _write(_claude(home), other)
+
+    report_credential_guard_refresh()
+
+    assert pre_tool_use(_claude(home)) == _current("claude")
+    assert capsys.readouterr().out.count("Refreshed credential-guard hooks") == 1
+
+
+@pytest.mark.unit
+def test_codex_portable_form_is_current(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    original = _write(_codex(home), credential_guard.guard_entries())
+
+    report_credential_guard_refresh()
+
+    assert _codex(home).read_text(encoding="utf-8") == original
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.unit
+def test_both_hosts_current_is_nothing_to_refresh(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude = _write(_claude(home), _current("claude"))
+    codex = _write(_codex(home), _current("codex"))
+
+    report_credential_guard_refresh()
+
+    assert _claude(home).read_text(encoding="utf-8") == claude
+    assert _codex(home).read_text(encoding="utf-8") == codex
     assert capsys.readouterr() == ("", "")

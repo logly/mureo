@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Security
+
+- **The credential-guard hooks in Claude Code on macOS and Linux no longer depend on which `python3` the host finds.** Both hooks started `python3` from PATH. When that could not run the payload, because there was no `python3` or because `python3` was a version-manager shim failing for the folder the host was opened in, the hook ended without a decision and the host let the call through. In Claude Code on macOS and Linux each hook now runs the interpreter mureo is installed under, falls back to `python3` on PATH only when that interpreter's file is gone or not executable (a venv removed or moved), and blocks the call with a message on stderr (exit 2) when the interpreter it picked cannot run the payload. `mureo upgrade` and every start of `mureo configure` rewrite an installed Claude Code hook (`~/.claude/settings.json`), and rewrite it again when mureo runs from a different interpreter; `mureo setup claude-code --skip-auth` does the same. An install older than 0.56.4 needs a second `mureo upgrade`, or one start of `mureo configure`. Codex (`~/.codex/hooks.json`) and Windows are unchanged: their hooks keep `python3` from PATH. See "Maintenance Commands" in `docs/cli.md`.
+
 ## [0.56.7] - 2026-12-26
 
 ### Security

@@ -108,9 +108,12 @@ args = {json.dumps(mcp_server_args())}
 def _credential_guard_hooks() -> list[dict[str, Any]]:
     """The shared PreToolUse guard entries (path tools + Bash).
 
-    Identical to the Claude Code install — the templates live in
+    The payloads are the Claude Code install's — the templates live in
     :mod:`mureo.credential_guard` so a blocking-behavior fix can never
-    again land on one host and miss the other (#393).
+    again land on one host and miss the other (#393). The launch differs:
+    these keep the portable ``python3 -ISc`` form, because Codex's hook
+    runner is not documented to pass the line to a POSIX shell, which the
+    form naming mureo's own interpreter needs.
     """
     return credential_guard.guard_entries()
 

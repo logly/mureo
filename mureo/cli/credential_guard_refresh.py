@@ -11,7 +11,11 @@ covers an install upgraded any other way (the configure UI's own upgrade,
 ``pip install -U``).
 
 A file is rewritten only when a tagged guard hook in it is not one of the
-current templates. A file whose tagged hooks are all current is left as it
+current templates for its host. Claude Code's current entries name the
+interpreter this process runs under (on macOS and Linux), so an entry
+written for another interpreter, or in the portable ``python3 -ISc`` form, is
+not current there and is rewritten for this one; Codex's current entries are
+the portable form. A file whose tagged hooks are all current is left as it
 is, so a guard that was removed (both hooks, or one of the two) is not
 brought back by a start or an upgrade that has nothing to rewrite. A
 rewrite goes through the installer, which replaces every tagged entry as a
@@ -39,12 +43,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _has_stale_guard(config: Path) -> bool:
+def _has_stale_guard(config: Path, current: list[dict[str, Any]]) -> bool:
     """True when ``config`` carries a tagged guard entry that is not current.
 
-    "Current" is a whole-entry match with one of
-    :func:`mureo.credential_guard.guard_entries`, the same comparison the
-    installers make. Only real hook entries count: the tag literal appearing
+    "Current" is a whole-entry match with one of ``current``, the entries the
+    host's installer writes, which is the same comparison the installers
+    make. Only real hook entries count: the tag literal appearing
     anywhere else (a comment field, an unrelated key) is not a guard. Checks
     the nested ``hooks.PreToolUse`` list (Claude settings.json / current
     Codex hooks.json). The top-level ``PreToolUse`` list a pre-#393 mureo
@@ -65,7 +69,6 @@ def _has_stale_guard(config: Path) -> bool:
     data = json.loads(text)
     if not isinstance(data, dict):
         return False
-    current = credential_guard.guard_entries()
     candidates: list[Any] = []
     hooks = data.get("hooks")
     if isinstance(hooks, dict) and isinstance(hooks.get("PreToolUse"), list):
@@ -81,7 +84,7 @@ def report_credential_guard_refresh() -> None:
 
     For ``~/.claude/settings.json`` and ``~/.codex/hooks.json``, runs the
     host's installer only when the file holds a tagged hook that is not one
-    of the current templates, and prints one line per file it rewrote. A
+    of that host's current templates, and prints one line per file it rewrote. A
     file whose tagged hooks are all current is not touched, so a removed
     guard hook (one or both) is not brought back. A rewrite replaces every
     tagged entry as a whole and writes both hooks. A file that cannot be
@@ -90,15 +93,24 @@ def report_credential_guard_refresh() -> None:
     Writes the guard templates this process has imported, so after an
     upgrade it has to run in an interpreter started after pip replaced the
     package; ``mureo.cli.upgrade_cmd._refresh_in_new_interpreter`` starts
-    one.
+    one. A Claude Code entry written for another interpreter, or in the
+    portable form, is not current and is rewritten for this one.
     """
-    surfaces: list[tuple[Path, Callable[[], Path | None]]] = [
-        (Path.home() / ".claude" / "settings.json", install_credential_guard),
-        (Path.home() / ".codex" / "hooks.json", install_codex_credential_guard),
+    surfaces: list[tuple[Path, Callable[[], Path | None], list[dict[str, Any]]]] = [
+        (
+            Path.home() / ".claude" / "settings.json",
+            install_credential_guard,
+            credential_guard.guard_entries(own_interpreter=True),
+        ),
+        (
+            Path.home() / ".codex" / "hooks.json",
+            install_codex_credential_guard,
+            credential_guard.guard_entries(),
+        ),
     ]
-    for config, installer in surfaces:
+    for config, installer, current in surfaces:
         try:
-            if not _has_stale_guard(config):
+            if not _has_stale_guard(config, current):
                 continue
             if installer() is not None:
                 typer.echo(f"Refreshed credential-guard hooks at {config}.")

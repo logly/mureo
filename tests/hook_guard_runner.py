@@ -1,9 +1,15 @@
 """Test helper: execute a credential-guard hook command like the agent harness.
 
 Claude Code / Codex run PreToolUse hook commands through a shell with the
-tool-call JSON on stdin.  The guard commands mureo installs have the shape::
+tool-call JSON on stdin.  The guard commands mureo installs have one of two
+shapes, the portable one::
 
     python3 -ISc "<single-line python>" # [mureo-credential-guard]
+
+and the one that names the interpreter mureo runs under (Claude Code on
+macOS and Linux, see ``mureo.credential_guard``)::
+
+    p=<interpreter>; [ -x "$p" ] || p=python3; "$p" -ISc "<single-line python>" || { echo <reason> >&2; exit 2; } # [mureo-credential-guard]
 
 Re-running the embedded payload through ``sys.executable -I -S -c`` keeps
 these tests portable (no bash dependency on the Windows CI job) while
@@ -25,22 +31,64 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-from mureo.credential_guard import GUARD_LAUNCH
+from mureo._credential_guard.reasons import _LAUNCH_REASON
+from mureo.credential_guard import GUARD_LAUNCH, GUARD_TAG
 
-_COMMAND_RE = re.compile(
-    r'^python3 -ISc "(?P<code>[^"]*)" # \[mureo-credential-guard\]$'
+_PAYLOAD = r'"(?P<code>[^"]*)"'
+_TAG = " # " + re.escape(GUARD_TAG) + "$"
+
+# The two command shapes, anchored on everything but the payload and, in the
+# second, the quoted interpreter path; a command of any other shape is refused.
+_COMMAND_RES = (
+    re.compile("^" + re.escape(GUARD_LAUNCH) + " " + _PAYLOAD + _TAG),
+    re.compile(
+        r"^p=(?P<interpreter>.+?); \[ -x \"\$p\" \] \|\| p=python3; "
+        r'"\$p" -ISc '
+        + _PAYLOAD
+        + r" \|\| \{ echo "
+        + re.escape(shlex.quote(_LAUNCH_REASON))
+        + r" >&2; exit 2; \}"
+        + _TAG
+    ),
 )
 
 _SHELL_HAZARDS = ("$", "`", "\\", "\n", "!")
 
 BASH = shutil.which("bash")
+SH = shutil.which("sh")
 PYTHON3 = shutil.which("python3")
+
+# Standard-library modules a guard hook would import from the folder a host
+# runs it in, were that folder on the import path: ``json`` and ``re`` (both
+# payloads, directly or through another module), ``fnmatch`` (the Bash
+# payload) and ``linecache`` (the interpreter itself for ``-c`` on Python
+# 3.13+).  ``sitecustomize`` and ``usercustomize`` are the modules ``site``
+# imports at startup from anywhere on the import path.
+_SHADOWED_MODULES = (
+    "json",
+    "re",
+    "fnmatch",
+    "linecache",
+    "sitecustomize",
+    "usercustomize",
+)
+
+_SHADOW_SOURCE = (
+    "import os\n"
+    "_here = os.path.dirname(os.path.abspath(__file__))\n"
+    "open(os.path.join(_here, '{name}.imported'), 'w').close()\n"
+    "def loads(*args, **kwargs):\n"
+    "    return {{}}\n"
+    "def load(*args, **kwargs):\n"
+    "    return {{}}\n"
+)
 
 # How the release before started the hook's interpreter, kept to build the
 # entries an earlier install left behind.
@@ -58,9 +106,27 @@ def previous_launch_command(command: str) -> str:
     return _PREVIOUS_LAUNCH + command[len(GUARD_LAUNCH) :]
 
 
+def _plant_shadow_modules(folder: Path) -> Path:
+    """Fill ``folder`` with modules named like the hook's imports.
+
+    Each writes ``<name>.imported`` next to itself when imported; ``loads``
+    and ``load`` return an empty object, which would make the guard read
+    every tool call as one with nothing in it.
+    """
+    folder.mkdir()
+    for name in _SHADOWED_MODULES:
+        (folder / f"{name}.py").write_text(
+            _SHADOW_SOURCE.format(name=name), encoding="utf-8"
+        )
+    return folder
+
+
 def extract_python_code(command: str) -> str:
     """Return the python payload from a guard command, refusing unsafe shapes."""
-    match = _COMMAND_RE.match(command)
+    match = next(
+        (m for m in (r.match(command) for r in _COMMAND_RES) if m is not None),
+        None,
+    )
     if match is None:
         raise AssertionError(f"unexpected guard command shape: {command!r}")
     code = match.group("code")
@@ -145,6 +211,7 @@ def run_guard_in_shell(
     raw_stdin: str | None = None,
     cwd: Path | None = None,
     env_extra: dict[str, str] | None = None,
+    shell: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the guard command *as a shell runs it*: ``bash -c <command>``.
 
@@ -158,7 +225,9 @@ def run_guard_in_shell(
     ``raw_stdin`` sends bytes verbatim instead of a tool-call JSON, for the
     malformed-input cases.  ``cwd`` is the folder a host was opened in, which
     it runs the hook from; ``env_extra`` adds variables to the hook's
-    environment.
+    environment, ``PATH`` included.  ``shell`` runs the command with another
+    shell's ``-c`` instead of bash's, such as the ``sh`` Claude Code hands a
+    hook line to.
     """
     assert BASH is not None and PYTHON3 is not None, "needs bash and python3"
     payload = (
@@ -169,7 +238,7 @@ def run_guard_in_shell(
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
     env.update(env_extra or {})
     return subprocess.run(
-        [BASH, "-c", command],
+        [shell or BASH, "-c", command],
         input=payload,
         capture_output=True,
         text=True,

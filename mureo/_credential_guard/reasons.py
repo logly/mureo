@@ -140,6 +140,18 @@ _EMPTY_STDIN_REASON = (
     "refused rather than guessed"
 )
 
+# What the own-interpreter hook line prints on stderr, with exit 2, when the
+# interpreter it picked could not run the payload.  The host hands the text to
+# the agent, which cannot repair the hook itself (every tool the guard covers
+# is blocked in this state), so it says what the user does in a terminal.  It
+# does not say how to take the guard out: an agent holding a tool the guard
+# does not cover could follow that.
+_LAUNCH_REASON = (
+    "mureo credential guard: Python could not run the guard, so this call is "
+    "blocked. Ask the user to repair it in a terminal: mureo configure "
+    "rewrites this hook, and reinstalling mureo restores its interpreter"
+)
+
 # What the excepthook prints.  An exception means the guard reached no
 # conclusion about the call at all, so this reason claims none: borrowing a
 # rule's reason would tell the agent something matched when nothing was
