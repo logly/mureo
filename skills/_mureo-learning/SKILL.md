@@ -2,7 +2,7 @@
 name: _mureo-learning
 description: "Evidence-based marketing decision framework: statistical thinking for AI agents operating ad accounts."
 metadata:
-  version: 0.56.8
+  version: 0.56.9
   openclaw:
     category: "marketing"
     requires:
